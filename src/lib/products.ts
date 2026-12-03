@@ -77,3 +77,11 @@ export async function updateItem(
   }
   return c.post(shopId, `${P}/update_item`, body);
 }
+
+export interface ItemImages { ids: string[]; urls: string[] }
+export function imagesOf(item: any): ItemImages {
+  return { ids: (item?.image?.image_id_list ?? []).map(String), urls: (item?.image?.image_url_list ?? []).map(String) };
+}
+export async function setImages(c: ShopeeClient, shopId: number, itemId: number, ids: string[]) {
+  return c.post(shopId, `${P}/update_item`, { item_id: itemId, image: { image_id_list: ids } });
+}

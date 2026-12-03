@@ -129,6 +129,16 @@ function Page() {
                       {p.new_name !== undefined ? (
                         <div className="text-sm"><div className="text-gray-400 line-through">{p.current_name}</div><div className="font-medium text-gray-900 dark:text-white">{p.new_name}</div></div>
                       ) : <div className="text-sm font-medium text-gray-900 dark:text-white">{p.current_name}</div>}
+                      {p.image_op && (
+                        <div className="mt-2 space-y-2 text-xs text-gray-500">
+                          <div>Gambar produk: <b>{({ cover: "ganti cover", append: "tambah di akhir", insert: `sisipkan di posisi ${(p.image_op.position ?? 0) + 1}`, replace_all: "ganti semua gambar" } as Record<string, string>)[p.image_op.mode]}</b> · {p.image_before_ids?.length ?? 0} gambar sekarang</div>
+                          <div className="flex flex-wrap items-start gap-3">
+                            <div><div className="mb-1">Sekarang</div><div className="flex flex-wrap gap-1">{(p.image_before_urls ?? []).slice(0, 9).map((u, i) => <img key={u + i} src={u} alt={`Gambar ${i + 1}`} referrerPolicy="no-referrer" className={`size-14 rounded-md border object-cover ${i === 0 ? "border-gray-400" : "border-gray-200 dark:border-gray-700"}`} />)}</div></div>
+                            <span aria-hidden className="pt-6">→</span>
+                            <div><div className="mb-1">Gambar baru</div><div className="flex flex-wrap gap-1">{p.image_op.urls.map((u, i) => <img key={u + i} src={u} alt={`Baru ${i + 1}`} referrerPolicy="no-referrer" className="size-14 rounded-md border border-brand-300 object-cover" />)}</div></div>
+                          </div>
+                        </div>
+                      )}
                       {p.new_description !== undefined && <button className="mt-1 text-xs text-brand-500 hover:underline" onClick={() => setOpen(open === p.id ? null : p.id)}>{open === p.id ? "Sembunyikan" : "Bandingkan"} deskripsi ({p.current_description.length} → {p.new_description.length} karakter)</button>}
                       {open === p.id && (
                         <div className="mt-2 grid gap-2 md:grid-cols-2">

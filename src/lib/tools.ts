@@ -532,6 +532,223 @@ export function registerTools(
     }) as any,
   );
 
+  const shopeeShop = async (shop_id: unknown) => {
+    const sid = String(await c().resolveShop(shop_id === undefined ? undefined : Number(shop_id)));
+    const name = ((await c().shops()) as any[]).find((x) => String(x.shop_id) === sid)?.shop_name ?? null;
+    return { sid, name, clients: { shopee: c() } as any };
+  };
+  server.tool(
+    "propose_images",
+    "Ajukan perubahan GAMBAR produk Shopee (cover, tambah foto, sisipkan, atau ganti semua) secara massal, untuk DISETUJUI di dashboard (Persetujuan). TIDAK menulis ke Shopee. Tiap item: item_id + image_urls (HTTPS publik; mis. get_image_public_url dari Delova Studio) + mode: cover (ganti gambar pertama, 1 URL), append (tambah di akhir), insert (sisipkan di position, mulai 0), replace_all (ganti seluruh galeri). Syarat tiap gambar: JPG/PNG, persegi 1:1, minimal 330 px, maks 10 MB; maks 9 gambar per produk. Saat disetujui gambar diunggah dan daftar gambar diperbarui; bisa dibatalkan (daftar lama dikembalikan). Untuk visual lain (foto variasi, gambar deskripsi, logo/banner toko) pakai shopee_upload_image lalu shopee_api_call.",
+    { shop_id: z.union([z.number().int(), z.string()]).optional(), changes: z.array(z.object({ item_id: z.union([z.number().int(), z.string()]), mode: z.enum(["cover", "append", "insert", "replace_all"]).default("cover"), image_urls: z.array(z.string().url()).min(1).max(9), position: z.number().int().min(0).max(8).optional(), note: z.string().max(300).optional() })).min(1).max(40) },
+    (async (a: any) => {
+      try {
+        const { sid, name, clients } = await shopeeShop(a.shop_id);
+        const r = await proposals.createProposals(clients, "shopee", sid, name, a.changes.map((x: any) => ({ item_id: x.item_id, images: { mode: x.mode, urls: x.image_urls, ...(x.position !== undefined && { position: x.position }) }, note: x.note })));
+        return ok({ created: r.created.length, skipped: r.skipped, proposals: r.created.map((p) => ({ id: p.id, brand: p.brand, product_id: p.product_id, mode: p.image_op?.mode })), next: "Minta pengguna membuka dashboard > Persetujuan untuk melihat gambar lama vs baru dan menyetujui." });
+      } catch (e) {
+        return fail(e);
+      }
+    }) as any,
+  );
+  server.tool(
+    "propose_cover",
+    "Singkatan propose_images mode cover: ganti cover (gambar pertama) banyak produk Shopee dengan 1 gambar per produk; disetujui di dashboard.",
+    { shop_id: z.union([z.number().int(), z.string()]).optional(), changes: z.array(z.object({ item_id: z.union([z.number().int(), z.string()]), image_url: z.string().url(), note: z.string().max(300).optional() })).min(1).max(40) },
+    (async (a: any) => {
+      try {
+        const { sid, name, clients } = await shopeeShop(a.shop_id);
+        const r = await proposals.createProposals(clients, "shopee", sid, name, a.changes.map((x: any) => ({ item_id: x.item_id, images: { mode: "cover", urls: [x.image_url] }, note: x.note })));
+        return ok({ created: r.created.length, skipped: r.skipped, proposals: r.created.map((p) => ({ id: p.id, brand: p.brand, product_id: p.product_id })), next: "Minta pengguna membuka dashboard > Persetujuan untuk menyetujui." });
+      } catch (e) {
+        return fail(e);
+      }
+    }) as any,
+  );
+  server.tool(
+    "shopee_upload_image",
+    "Unggah gambar dari URL HTTPS publik ke media space Shopee dan kembalikan image_id, untuk visual selain galeri produk: foto variasi (update_tier_variation), gambar deskripsi extended, logo/banner toko (shop/update_profile), kategori toko, dll. Pakai bersama shopee_api_call (POST tetap butuh user_confirmed). Syarat: JPG/PNG, 1:1, min 330 px, maks 10 MB. Butuh user_confirmed=true.",
+    { shop_id: z.union([z.number().int(), z.string()]).optional(), image_urls: z.array(z.string().url()).min(1).max(9), user_confirmed: z.boolean().optional() },
+    (async (a: any) => {
+      try {
+        if (a.user_confirmed !== true) return fail(new Error("Unggah ke akun Shopee butuh persetujuan pengguna di chat; ulangi dengan user_confirmed=true setelah disetujui."));
+        const pa = await import("./productAdmin");
+        const g = await import("./shopeeGateway");
+        const sid = Number(await c().resolveShop(a.shop_id === undefined ? undefined : Number(a.shop_id)));
+        const out: any[] = [];
+        for (const url of a.image_urls) {
+          try { out.push({ url, ...(await pa.uploadShopeeImage({ shopee: c() }, url)) }); } catch (e) { out.push({ url, error: e instanceof Error ? e.message : String(e) }); }
+        }
+        await g.audit({ path: "/api/v2/media_space/upload_image", shop_id: sid, kind: "write", body: { urls: a.image_urls }, ok: out.some((x) => x.image_id) });
+        return ok({ shop_id: sid, uploaded: out });
+      } catch (e) {
+        return fail(e);
+      }
+    }) as any,
+  );
+  server.tool(
+    "propose_description_bulk",
+    "Ajukan perubahan DESKRIPSI massal untuk banyak produk Shopee dengan satu operasi yang sama: append (tambah di akhir), prepend (tambah di awal), atau replace (ganti teks tertentu). Untuk deskripsi berbeda per produk pakai propose_changes. Tidak menulis ke Shopee; disetujui di dashboard (Persetujuan). Append/prepend dilewati bila teks sudah ada.",
+    {
+      shop_id: z.union([z.number().int(), z.string()]).optional(),
+      item_ids: z.array(z.union([z.number().int(), z.string()])).min(1).max(40),
+      mode: z.enum(["append", "prepend", "replace"]),
+      text: z.string().max(3000).optional().describe("Teks untuk append/prepend"),
+      find: z.string().max(500).optional().describe("Teks yang dicari (replace)"),
+      replace_with: z.string().max(3000).optional(),
+      note: z.string().max(300).optional(),
+    },
+    (async (a: any) => {
+      try {
+        if (a.mode !== "replace" && !a.text?.trim()) return fail(new Error("text wajib untuk append/prepend"));
+        const { sid, name, clients } = await shopeeShop(a.shop_id);
+        const r = await proposals.createDescriptionOps(clients, "shopee", sid, name, a.item_ids, { mode: a.mode, text: a.text, find: a.find, replace_with: a.replace_with }, a.note);
+        return ok({ created: r.created.length, skipped: r.skipped, proposals: r.created.map((p) => ({ id: p.id, brand: p.brand, product_id: p.product_id, score_before: p.before.total, score_after: p.after.total })), next: "Minta pengguna membuka dashboard > Persetujuan untuk menyetujui." });
+      } catch (e) {
+        return fail(e);
+      }
+    }) as any,
+  );
+
+  const anyClients = () => ({ shopee: c(), tiktok: tiktokConfigured(loadTikTokConfig()) ? t() : undefined });
+  const anyShop = async (platform: "shopee" | "tiktok", shop_id: unknown) =>
+    platform === "shopee" ? String(await c().resolveShop(shop_id === undefined || shop_id === "" ? undefined : Number(shop_id))) : await t().resolveShop(shop_id === undefined || shop_id === "" ? undefined : String(shop_id));
+
+  server.tool(
+    "decide_proposals",
+    "Putuskan usulan perubahan (setara tombol di dashboard > Persetujuan): approve = terapkan ke marketplace (nama/deskripsi/cover, dengan backup), reject = tolak, revert = batalkan yang sudah diterapkan. HANYA panggil approve/revert setelah pengguna menyetujui di chat dengan menyebut ID usulan atau item (aturan baku: perubahan butuh persetujuan Aditya). Sebutkan ID eksplisit (maks 40), jangan menyetujui 'semua'. Isi user_confirmed=true hanya bila persetujuan itu memang diberikan.",
+    { action: z.enum(["approve", "reject", "revert"]), ids: z.array(z.string()).min(1).max(40), user_confirmed: z.boolean().optional() },
+    (async (a: any) => {
+      try {
+        if (a.action !== "reject" && a.user_confirmed !== true) return fail(new Error("Persetujuan pengguna di chat diperlukan: minta pengguna menyebut ID yang disetujui, lalu panggil lagi dengan user_confirmed=true."));
+        if (a.action === "reject") return ok(await proposals.reject(a.ids));
+        if (a.action === "approve") return ok(await proposals.approve(anyClients() as any, a.ids));
+        return ok(await proposals.revert(anyClients() as any, a.ids));
+      } catch (e) {
+        return fail(e);
+      }
+    }) as any,
+  );
+  server.tool(
+    "dashboard_overview",
+    "Ringkasan dashboard: semua toko Shopee dan TikTok Shop beserta masa berlaku izin akses, job aktif, produk menunggu/gagal.",
+    {},
+    (async () => {
+      try { const { overview } = await import("./dashboard"); return ok(await overview(loadConfig())); } catch (e) { return fail(e); }
+    }) as any,
+  );
+  server.tool(
+    "list_vouchers",
+    "Voucher Shopee yang sedang aktif/akan datang per toko (menu Voucher di dashboard). TikTok belum didukung.",
+    { refresh: z.boolean().optional() },
+    (async (a: any) => {
+      try { const { activeVouchersCached } = await import("./vouchers"); return ok(await activeVouchersCached(loadConfig(), Boolean(a.refresh))); } catch (e) { return fail(e); }
+    }) as any,
+  );
+  server.tool(
+    "upcoming_promos",
+    "Kalender promo mendatang (flash sale/diskon Shopee dan aktivitas TikTok Shop) per toko, seperti menu Kalender di dashboard.",
+    { refresh: z.boolean().optional() },
+    (async (a: any) => {
+      try { const { upcomingPromosCached } = await import("./promos"); return ok(await upcomingPromosCached(loadConfig(), Boolean(a.refresh))); } catch (e) { return fail(e); }
+    }) as any,
+  );
+  server.tool(
+    "catalog_products",
+    "Daftar produk seperti halaman Produk di dashboard: nama, status, harga asli/diskon, skor judul. platform shopee atau tiktok; cursor dari hasil sebelumnya untuk halaman berikut.",
+    { platform: z.enum(["shopee", "tiktok"]), shop_id: z.union([z.number().int(), z.string()]).optional(), status: z.string().optional(), cursor: z.string().optional(), q: z.string().optional() },
+    (async (a: any) => {
+      try {
+        const pa = await import("./productAdmin");
+        const sid = await anyShop(a.platform, a.shop_id);
+        return ok(await pa.listProducts(anyClients() as any, a.platform, sid, { status: a.status, cursor: a.cursor, q: a.q }));
+      } catch (e) { return fail(e); }
+    }) as any,
+  );
+  server.tool(
+    "product_detail",
+    "Detail satu produk (nama, deskripsi penuh, skor judul/deskripsi/gabungan, isu SEO) seperti jendela Detail di dashboard.",
+    { platform: z.enum(["shopee", "tiktok"]), shop_id: z.union([z.number().int(), z.string()]).optional(), product_id: z.string() },
+    (async (a: any) => {
+      try {
+        const pa = await import("./productAdmin");
+        const sid = await anyShop(a.platform, a.shop_id);
+        return ok(await pa.getDetail(anyClients() as any, a.platform, sid, a.product_id));
+      } catch (e) { return fail(e); }
+    }) as any,
+  );
+  server.tool(
+    "ai_settings",
+    "Lihat pengaturan AI (base URL, model, apakah kunci terisi; kunci tidak pernah ditampilkan) atau ganti model (set_model). Kunci API hanya diisi lewat dashboard > Pengaturan AI, bukan lewat chat.",
+    { action: z.enum(["view", "set_model"]).default("view"), model: z.string().max(120).optional() },
+    (async (a: any) => {
+      try {
+        const st = await import("./settings");
+        const secret = loadConfig().mcpSecret;
+        if (a.action === "set_model") {
+          const m = String(a.model ?? "").trim();
+          if (!m || !st.MODEL_RE.test(m)) return fail(new Error("Nama model tidak valid."));
+          await st.saveLlmStored({ model: m }, secret);
+        }
+        const r = await resolveLlmConfig(secret);
+        return ok({ base_url: r.baseUrl, model: r.model, has_key: Boolean(r.apiKey), source: r.source, ai_ready: llmReady(r) });
+      } catch (e) { return fail(e); }
+    }) as any,
+  );
+
+  server.tool(
+    "shopee_api_catalog",
+    "Cari endpoint Shopee Open Platform v2 yang umum dipakai (per modul: product, order, logistics, returns, payment, shop, discount, voucher, shop_flash_sale, bundle_deal, add_on_deal, ads, sellerchat, account_health, dst). Katalog tidak lengkap; endpoint lain di dokumentasi Shopee tetap bisa dipanggil lewat shopee_api_call asalkan izin app mencakupnya.",
+    { query: z.string().optional(), module: z.string().optional() },
+    (async (a: any) => ok((await import("./shopeeGateway")).searchCatalog(a.query, a.module))) as any,
+  );
+  server.tool(
+    "shopee_api_call",
+    "Panggil endpoint Shopee Open Platform v2 apa pun untuk toko terhubung (akses penuh sesuai izin app). GET = baca, langsung jalan. POST = tulis: WAJIB user_confirmed=true setelah pengguna menyetujui di chat dengan menyebut aksinya; aksi yang tidak bisa dibatalkan (delete, cancel, reject, ship, dispute, refund, end, unlist, dst) wajib juga irreversible_ok=true. Sebelum POST, jelaskan ke pengguna endpoint, toko, dan isi perubahan. Token tidak pernah ditampilkan; semua tulis dicatat (lihat shopee_api_log). Untuk unggah gambar pakai propose_cover. Untuk perubahan nama/deskripsi produk lebih baik lewat propose_changes agar ada skor dan persetujuan dashboard.",
+    {
+      shop_id: z.union([z.number().int(), z.string()]).optional(),
+      method: z.enum(["GET", "POST"]),
+      path: z.string().describe("contoh /api/v2/order/get_order_list"),
+      params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe("query string untuk GET (nilai array digabung koma)"),
+      body: z.record(z.string(), z.any()).optional().describe("JSON untuk POST"),
+      user_confirmed: z.boolean().optional(),
+      irreversible_ok: z.boolean().optional(),
+    },
+    (async (a: any) => {
+      const g = await import("./shopeeGateway");
+      try {
+        const bad = g.validatePath(a.path);
+        if (bad) return fail(new Error(bad));
+        const kind = g.classify(a.method, a.path);
+        if (kind !== "read" && a.user_confirmed !== true) return fail(new Error(`Aksi tulis (${a.path}) butuh persetujuan pengguna di chat. Jelaskan aksinya, minta persetujuan, lalu ulangi dengan user_confirmed=true.`));
+        if (kind === "destructive" && a.irreversible_ok !== true) return fail(new Error(`${a.path} kemungkinan tidak bisa dibatalkan. Konfirmasi ulang secara eksplisit dengan pengguna, lalu ulangi dengan irreversible_ok=true.`));
+        const sid = Number(await c().resolveShop(a.shop_id === undefined ? undefined : Number(a.shop_id)));
+        let res: any, error: string | undefined;
+        try {
+          res = a.method === "GET" ? await c().get(sid, a.path, a.params ?? {}) : await c().post(sid, a.path, a.body ?? {});
+        } catch (e) {
+          error = e instanceof Error ? e.message : String(e);
+        }
+        if (kind !== "read") await g.audit({ path: a.path, shop_id: sid, kind, body: a.body, ok: !error, error });
+        if (error) return fail(new Error(error));
+        const t = g.trim(res);
+        return ok({ shop_id: sid, path: a.path, kind, truncated: t.truncated, response: t.data });
+      } catch (e) {
+        return fail(e);
+      }
+    }) as any,
+  );
+  server.tool(
+    "shopee_api_log",
+    "Riwayat panggilan tulis lewat shopee_api_call (endpoint, toko, isi, berhasil/gagal), terbaru dulu.",
+    { limit: z.number().int().min(1).max(100).default(20) },
+    (async (a: any) => {
+      const { KEYS: K, getStore: gs } = await import("./store");
+      const all = Object.values(await gs().hgetall<any>(K.shopeeApiLog)).sort((x: any, y: any) => String(y.at).localeCompare(String(x.at)));
+      return ok(all.slice(0, a.limit));
+    }) as any,
+  );
+
   server.tool(
     "list_proposals",
     "Daftar usulan perubahan dan statusnya (pending, applied, rejected, failed, stale, reverted).",

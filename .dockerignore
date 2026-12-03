@@ -16,3 +16,4 @@ next-env.d.ts
 Dockerfile
 docker-compose*.yml
 .dockerignore
+_to_delete

@@ -180,3 +180,31 @@ Skor listing AI (`ai_score_listing`, tombol "Nilai dengan AI" di detail produk) 
 3. Jalankan `npm test`, deploy, lalu cek dengan tool MCP `rubrik_skor` (versi, tanggal acuan, parameter).
 4. Laporkan ke Aditya: aturan apa yang berubah dan bagian sistem mana yang disesuaikan.
 Cek kesesuaian kapan saja: bandingkan `acuan_dokumen` pada `rubrik_skor` dengan tanggal revisi terakhir dokumen baku.
+
+## Cover & deskripsi massal (Shopee)
+
+- `propose_images`: foto produk Shopee massal, 4 mode: `cover` (ganti gambar pertama), `append` (tambah di akhir), `insert` (sisipkan di posisi), `replace_all` (ganti seluruh galeri). `propose_cover` = singkatan mode cover. Input URL HTTPS publik (mis. Delova Studio); tiap gambar JPG/PNG, 1:1, min 330 px, maks 10 MB; maks 9 gambar per produk. Saat disetujui di **Persetujuan**: gambar diunggah (`media_space/upload_image`) lalu `update_item` memperbarui daftar gambar; daftar lama disimpan untuk **Batalkan**. Dashboard menampilkan galeri lama vs gambar baru.
+- `shopee_upload_image`: unggah gambar ke media space dan ambil `image_id` untuk visual lain (foto variasi, gambar deskripsi, logo/banner toko) lewat `shopee_api_call`. Video belum didukung (unggah multipart bertahap).
+- `propose_description_bulk`: satu operasi (append/prepend/replace) untuk banyak produk; deskripsi berbeda per produk tetap lewat `propose_changes`.
+- Belum diuji ke Shopee sungguhan: nama field respons `upload_image` dan batas gambar. Coba dulu pada satu produk.
+
+## Semua fitur dashboard lewat MCP (Claude)
+
+| Dashboard | Tool MCP |
+|---|---|
+| Ringkasan toko & izin | `dashboard_overview` |
+| Flash sale / Kalender / Voucher | `flash_sale_*`, `upcoming_promos`, `list_vouchers` |
+| Produk Shopee & TikTok (harga, skor) | `catalog_products`, `product_detail` |
+| Persetujuan (usulan, setuju, tolak, batal) | `propose_changes`, `propose_cover`, `propose_description_bulk`, `list_proposals`, `decide_proposals` |
+| Penjualan & traffic + insight AI | `sales_traffic_report` |
+| Skor AI & rubrik | `ai_score_listing`, `rubrik_skor`, `score_text` |
+| Pengaturan AI | `ai_settings` (lihat, ganti model) |
+
+`decide_proposals` dengan approve/revert wajib `user_confirmed=true` dan ID eksplisit (maks 40); Claude hanya boleh memakainya setelah Aditya menyetujui di chat. Kunci API (Kenari) sengaja hanya bisa diisi di dashboard, tidak lewat chat. Hubungkan toko (OAuth Shopee/TikTok) tetap lewat browser.
+
+## Akses penuh API Shopee lewat MCP
+
+- `shopee_api_catalog`: cari endpoint umum per modul (product, order, logistics, returns, payment, discount, voucher, flash sale, bundle/add-on deal, ads, sellerchat, account_health, dst). Katalog dari dokumentasi v2, tidak lengkap.
+- `shopee_api_call`: panggil endpoint apa pun (`/api/v2/<modul>/<aksi>`) untuk toko terhubung. GET langsung jalan. POST wajib `user_confirmed=true` (persetujuan pengguna di chat); aksi tak bisa dibatalkan (delete/cancel/ship/end/dst) wajib juga `irreversible_ok=true`. Endpoint `auth/` dan `public/` diblokir, upload file tetap lewat `propose_cover`, token tidak pernah ditampilkan, respons >60 KB dipotong.
+- `shopee_api_log`: audit semua panggilan tulis. `SHOPEE_READ_ONLY=true` tetap memblokir semua tulis.
+- Izin sebenarnya ditentukan oleh app Shopee Anda (scope di Open Platform); endpoint di luar izin akan ditolak Shopee.

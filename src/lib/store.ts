@@ -132,6 +132,7 @@ export const KEYS = {
   tokens: "shopee:tokens",
   backups: "shopee:backups",
   listingScores: "market:listingscores", // cache skor listing (AI + lokal) per toko:produk
+  shopeeApiLog: "market:shopeeapilog", // audit panggilan tulis lewat gateway MCP
   settings: "market:settings", // pengaturan yang diubah dari dashboard (mis. model AI); kunci terenkripsi
   analytics: "market:analytics", // cache laporan penjualan/traffic/retur/iklan per toko+periode
   aiInsight: "market:aiinsight", // cache hasil analisis AI

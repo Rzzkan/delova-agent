@@ -149,7 +149,7 @@ export class ShopeeClient {
   private async rawCall(
     method: "GET" | "POST",
     path: string,
-    o: { params?: Record<string, unknown>; body?: unknown; shop?: { token: string; id: number } } = {},
+    o: { params?: Record<string, unknown>; body?: unknown; form?: FormData; shop?: { token: string; id: number } } = {},
   ): Promise<Record<string, any>> {
     requireCredentials(this.cfg);
     const gap = rateLimit.gapMs - (Date.now() - this.lastCall); // hormati rate limit
@@ -166,9 +166,8 @@ export class ShopeeClient {
     for (const [k, v] of Object.entries(o.params ?? {})) if (v !== undefined) q.set(k, String(v));
     const res = await fetch(`${this.cfg.host}${path}?${q}`, {
       method,
-      headers: { "Content-Type": "application/json" },
-      body: method === "POST" ? JSON.stringify(o.body ?? {}) : undefined,
-      signal: AbortSignal.timeout(20_000),
+      ...(o.form ? { body: o.form } : { headers: { "Content-Type": "application/json" }, body: method === "POST" ? JSON.stringify(o.body ?? {}) : undefined }),
+      signal: AbortSignal.timeout(o.form ? 60_000 : 20_000),
     });
     this.lastCall = Date.now();
     let data: Record<string, any>;
@@ -205,5 +204,17 @@ export class ShopeeClient {
   post(shopId: number, path: string, body: unknown) {
     if (this.cfg.readOnly) throw new Error("SHOPEE_READ_ONLY=true: operasi tulis diblokir.");
     return this.shopCall("POST", shopId, path, { body });
+  }
+
+  /** Unggah gambar ke media space (API publik: tanpa token toko). Mengembalikan image_id. */
+  async uploadImage(bytes: Uint8Array, filename: string, mime: string): Promise<string> {
+    if (this.cfg.readOnly) throw new Error("SHOPEE_READ_ONLY=true: operasi tulis diblokir.");
+    const form = new FormData();
+    form.append("image", new Blob([bytes as BlobPart], { type: mime }), filename);
+    const d = await this.rawCall("POST", "/api/v2/media_space/upload_image", { form });
+    const r = d.response ?? {};
+    const id = r.image_info?.image_id ?? r.image_info_list?.[0]?.image_info?.image_id ?? r.image_info_list?.[0]?.image_id;
+    if (!id) throw new Error("Shopee tidak mengembalikan image_id setelah unggah.");
+    return String(id);
   }
 }

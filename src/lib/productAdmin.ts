@@ -266,3 +266,73 @@ export async function aiScoreProduct(clients: { shopee?: ShopeeClient; tiktok?: 
   const r = await aiScoreListing({ platform, shop_id: shopId, product_id: id, brand, name: d.name, description: text, limits: d.limits }, { fresh });
   return { ...r, brand };
 }
+
+// ---------- cover Shopee ----------
+import { checkCover, fetchImage } from "./imageFetch";
+
+export async function shopeeImages(clients: { shopee?: ShopeeClient }, shopId: string, id: string): Promise<sp.ItemImages & { name: string }> {
+  const [raw] = await sp.getBaseInfo(need(clients.shopee, "Shopee"), Number(shopId), [Number(id)]);
+  if (!raw) throw new Error("Produk tidak ditemukan.");
+  return { ...sp.imagesOf(raw), name: raw.item_name ?? "" };
+}
+
+/** Unduh + validasi gambar (tanpa menulis ke Shopee). Dipakai saat membuat usulan. */
+export async function validateCoverUrl(url: string) {
+  return checkCover(await fetchImage(url));
+}
+
+export type ImageMode = "cover" | "append" | "insert" | "replace_all";
+export interface ImageOp { mode: ImageMode; urls: string[]; position?: number }
+export const MAX_PRODUCT_IMAGES = 9;
+
+/** Hitung daftar gambar akhir dari daftar lama + id gambar baru (murni; mudah diuji). */
+export function composeImages(old: string[], op: ImageOp, newIds: string[]): string[] {
+  let list: string[];
+  if (op.mode === "cover") list = [newIds[0], ...old.slice(1)];
+  else if (op.mode === "append") list = [...old, ...newIds];
+  else if (op.mode === "insert") { const at = Math.max(0, Math.min(op.position ?? 0, old.length)); list = [...old.slice(0, at), ...newIds, ...old.slice(at)]; }
+  else list = [...newIds];
+  if (!list.length) throw new Error("Daftar gambar tidak boleh kosong.");
+  if (list.length > MAX_PRODUCT_IMAGES) throw new Error(`Hasil ${list.length} gambar; maksimal ${MAX_PRODUCT_IMAGES} per produk.`);
+  return list;
+}
+
+export function checkImageOp(op: ImageOp, currentCount: number) {
+  if (!op.urls.length) throw new Error("urls kosong.");
+  if (op.mode === "cover" && op.urls.length !== 1) throw new Error("mode cover butuh tepat 1 gambar.");
+  if (op.mode === "replace_all" && op.urls.length > MAX_PRODUCT_IMAGES) throw new Error(`Maksimal ${MAX_PRODUCT_IMAGES} gambar.`);
+  if (op.mode === "append" && currentCount + op.urls.length > MAX_PRODUCT_IMAGES) throw new Error(`Produk sudah ${currentCount} gambar; menambah ${op.urls.length} melebihi ${MAX_PRODUCT_IMAGES}.`);
+  if (op.mode === "insert" && currentCount + op.urls.length > MAX_PRODUCT_IMAGES) throw new Error(`Produk sudah ${currentCount} gambar; menyisipkan ${op.urls.length} melebihi ${MAX_PRODUCT_IMAGES}.`);
+}
+
+/** Unggah semua gambar baru lalu terapkan operasi; gambar lain dipertahankan sesuai mode. */
+export async function applyShopeeImages(clients: { shopee?: ShopeeClient }, shopId: string, id: string, op: ImageOp, expectBefore: string[]) {
+  const c = need(clients.shopee, "Shopee");
+  const cur = await shopeeImages(clients, shopId, id);
+  if (cur.ids.join(",") !== expectBefore.join(",")) throw new Error("Gambar produk berubah sejak usulan dibuat.");
+  checkImageOp(op, cur.ids.length);
+  const newIds: string[] = [];
+  for (const [i, url] of op.urls.entries()) {
+    const bytes = await fetchImage(url);
+    const meta = checkCover(bytes);
+    newIds.push(await c.uploadImage(bytes, `img-${id}-${i + 1}.${meta.ext}`, meta.mime));
+  }
+  const list = composeImages(cur.ids, op, newIds);
+  try {
+    await sp.setImages(c, Number(shopId), Number(id), list);
+  } catch (e) {
+    throw new Error(`Gagal mengganti gambar: ${errText(e)} (gambar lama tidak berubah)`);
+  }
+  return { before_ids: cur.ids, after_ids: list };
+}
+
+export async function restoreShopeeImages(clients: { shopee?: ShopeeClient }, shopId: string, id: string, ids: string[]) {
+  await sp.setImages(need(clients.shopee, "Shopee"), Number(shopId), Number(id), ids);
+}
+
+/** Unggah satu gambar dari URL ke media space; mengembalikan image_id untuk dipakai di endpoint lain (variasi, deskripsi, logo toko). */
+export async function uploadShopeeImage(clients: { shopee?: ShopeeClient }, url: string) {
+  const bytes = await fetchImage(url);
+  const meta = checkCover(bytes);
+  return { image_id: await need(clients.shopee, "Shopee").uploadImage(bytes, `upload.${meta.ext}`, meta.mime), width: meta.w, height: meta.h };
+}

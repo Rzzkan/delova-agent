@@ -49,7 +49,7 @@ export function isAuthed(req: Request, secret: string): boolean {
   return c !== "" && safeEqual(c, sessionToken(secret));
 }
 
-/** Perlindungan CSRF untuk aksi tulis: cookie SameSite=Strict + wajib JSON (tidak bisa dikirim form lintas situs). */
+/** Perlindungan CSRF untuk aksi tulis: cookie SameSite=Lax (agar tetap login saat kembali dari TikTok/Shopee; POST lintas situs tidak membawa cookie) + wajib JSON (tidak bisa dikirim form lintas situs). */
 export function isJsonRequest(req: Request): boolean {
   return (req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json");
 }

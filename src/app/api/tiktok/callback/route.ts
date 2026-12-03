@@ -5,9 +5,9 @@ import { TikTokClient } from "@/lib/tiktok";
 
 export const dynamic = "force-dynamic";
 
-function page(title: string, body: string, status = 200) {
-  const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<body style="font-family:system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>${title}</h1><p>${body}</p>`;
+function page(title: string, body: string, status = 200, go?: string) {
+  const html = `<!doctype html><meta charset="utf-8">${go ? `<meta http-equiv="refresh" content="3;url=${go}">` : ""}<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<body style="font-family:system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>${title}</h1><p>${body}</p><p><a href="/dashboard#toko">Buka dashboard</a></p>`;
   return new NextResponse(html, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
@@ -25,7 +25,8 @@ export async function GET(req: Request) {
   try {
     const { shops } = await new TikTokClient(cfg).exchangeCode(code);
     const names = shops.map((s) => `<b>${esc(s.shop_name ?? s.shop_id)}</b> (${esc(s.region ?? "?")})`).join(", ");
-    return page("Toko TikTok terhubung", `${names || "Tidak ada toko pada otorisasi ini"}. Kembali ke dashboard atau Claude.`);
+    if (!shops.length) return page("Otorisasi tersimpan, tetapi tidak ada toko", "TikTok tidak mengembalikan toko untuk otorisasi ini. Pastikan Anda login sebagai seller toko yang dituju dan memilih toko pada layar izin, lalu coba hubungkan lagi.", 200);
+    return page("Toko TikTok terhubung", `${names}. Membuka dashboard…`, 200, "/dashboard#toko");
   } catch (e) {
     return page("Gagal", esc(e instanceof Error ? e.message : String(e)), 500);
   }

@@ -3,6 +3,7 @@ import { isAuthorized } from "@/lib/auth";
 import { loadConfig, loadTikTokConfig, tiktokConfigured } from "@/lib/config";
 import { kickWorker, runSlice } from "@/lib/queue";
 import { ShopeeClient } from "@/lib/shopee";
+import { getStore } from "@/lib/store";
 import { TikTokClient } from "@/lib/tiktok";
 
 export const maxDuration = 60;
@@ -19,6 +20,16 @@ async function run(req: Request): Promise<Response> {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
   after(async () => {
+    try {
+      // jaga token Shopee: maks sekali per 6 jam (kunci kedaluwarsa sendiri)
+      const store = getStore();
+      if (await store.lock("shopee:keepalive", 6 * 3600)) {
+        const k = await new ShopeeClient(cfg).keepAlive();
+        if (k.refreshed.length || k.expired.length || k.failed.length) console.log("keepalive token Shopee:", JSON.stringify(k));
+      }
+    } catch (e) {
+      console.error("keepalive token gagal:", e);
+    }
     try {
       const ttCfg = loadTikTokConfig();
       const r = await runSlice(new ShopeeClient(cfg), undefined, tiktokConfigured(ttCfg) ? new TikTokClient(cfg, ttCfg) : undefined);

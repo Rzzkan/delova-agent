@@ -138,6 +138,27 @@ export class ShopeeClient {
     }
   }
 
+  /**
+   * Jaga refresh token agar tidak lapse (Shopee: 30 hari tanpa dipakai = harus login ulang).
+   * Memperbarui toko yang sisa masa refresh tokennya < 20 hari; toko yang sudah kedaluwarsa dilaporkan (perlu dihubungkan ulang).
+   */
+  async keepAlive(thresholdDays = 20): Promise<{ refreshed: number[]; expired: number[]; failed: { shop_id: number; error: string }[] }> {
+    const now = Date.now() / 1000;
+    const out = { refreshed: [] as number[], expired: [] as number[], failed: [] as { shop_id: number; error: string }[] };
+    for (const s of await this.shops()) {
+      const left = s.refresh_expire_at ? s.refresh_expire_at - now : 0;
+      if (s.refresh_expire_at && left <= 0) { out.expired.push(s.shop_id); continue; }
+      if (s.refresh_expire_at && left > thresholdDays * 86400) continue;
+      try {
+        await this.refresh(s.shop_id);
+        out.refreshed.push(s.shop_id);
+      } catch (e) {
+        out.failed.push({ shop_id: s.shop_id, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    return out;
+  }
+
   private async access(shopId: number, force = false): Promise<TokenRecord> {
     let rec = await this.store.hget<TokenRecord>(KEYS.tokens, String(shopId));
     if (!rec) throw new Error(`Toko ${shopId} belum login.`);

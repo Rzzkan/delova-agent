@@ -208,3 +208,7 @@ Cek kesesuaian kapan saja: bandingkan `acuan_dokumen` pada `rubrik_skor` dengan 
 - `shopee_api_call`: panggil endpoint apa pun (`/api/v2/<modul>/<aksi>`) untuk toko terhubung. GET langsung jalan. POST wajib `user_confirmed=true` (persetujuan pengguna di chat); aksi tak bisa dibatalkan (delete/cancel/ship/end/dst) wajib juga `irreversible_ok=true`. Endpoint `auth/` dan `public/` diblokir, upload file tetap lewat `propose_cover`, token tidak pernah ditampilkan, respons >60 KB dipotong.
 - `shopee_api_log`: audit semua panggilan tulis. `SHOPEE_READ_ONLY=true` tetap memblokir semua tulis.
 - Izin sebenarnya ditentukan oleh app Shopee Anda (scope di Open Platform); endpoint di luar izin akan ditolak Shopee.
+
+## Token Shopee tidak lapse (keep-alive)
+
+Izin aplikasi di Seller Center Shopee (Aplikasi Terhubung, berlaku sampai 2027) berbeda dari **refresh token** yang hanya hidup 30 hari. Toko yang tidak dipakai >30 hari menampilkan `refresh_token_expired` dan harus dihubungkan ulang. Sekarang worker menjalankan `keepAlive()` maksimal sekali per 6 jam: toko dengan sisa refresh token <20 hari diperpanjang otomatis. Toko yang sudah terlanjur kedaluwarsa tidak bisa diperbaiki otomatis; klik **Hubungkan ulang** di dashboard.

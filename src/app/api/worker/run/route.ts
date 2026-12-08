@@ -31,6 +31,17 @@ async function run(req: Request): Promise<Response> {
       console.error("keepalive token gagal:", e);
     }
     try {
+      // database penjualan: sinkron bertahap semua toko, maks sekali per 25 menit
+      if (await getStore().lock("sales:syncall", 25 * 60)) {
+        const { syncAll } = await import("@/lib/salesDb");
+        const { done, remaining } = await syncAll(new ShopeeClient(cfg), 40_000);
+        if (done.length) console.log("sinkron penjualan toko:", done.join(","));
+        if (remaining > 0) await getStore().unlock("sales:syncall"); // masih ada toko: lanjutkan di tick berikutnya
+      }
+    } catch (e) {
+      console.error("sinkron penjualan gagal:", e);
+    }
+    try {
       const ttCfg = loadTikTokConfig();
       const r = await runSlice(new ShopeeClient(cfg), undefined, tiktokConfigured(ttCfg) ? new TikTokClient(cfg, ttCfg) : undefined);
       if (r.more) await kickWorker(cfg);

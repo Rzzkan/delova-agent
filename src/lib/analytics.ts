@@ -11,7 +11,6 @@
  */
 import { ShopeeClient } from "./shopee";
 import * as sp from "./products";
-import { KEYS, getStore } from "./store";
 
 export const WIB = 7 * 3600;
 export const dayOf = (sec: number) => new Date((sec + WIB) * 1000).toISOString().slice(0, 10);
@@ -32,14 +31,14 @@ export interface ItemStat { item_id: number; name: string; views: number; sold_l
 const COUNTED = (s: string) => !["CANCELLED", "UNPAID", "IN_CANCEL", "INVOICE_PENDING"].includes(s);
 
 // ---------- ambil data ----------
-export async function fetchOrders(c: ShopeeClient, shopId: number, from: number, to: number) {
+export async function fetchOrders(c: ShopeeClient, shopId: number, from: number, to: number, field: "create_time" | "update_time" = "create_time") {
   const sns: string[] = [];
   let truncated = false;
   for (let a = from; a < to && !truncated; a += WINDOW) {
     const b = Math.min(a + WINDOW, to);
     let cursor = "";
     for (let guard = 0; guard < 60; guard++) {
-      const r = await c.get(shopId, "/api/v2/order/get_order_list", { time_range_field: "create_time", time_from: a, time_to: b, page_size: 100, ...(cursor ? { cursor } : {}) });
+      const r = await c.get(shopId, "/api/v2/order/get_order_list", { time_range_field: field, time_from: a, time_to: b, page_size: 100, ...(cursor ? { cursor } : {}) });
       for (const o of r.response?.order_list ?? []) sns.push(String(o.order_sn));
       if (sns.length >= MAX_ORDERS) { truncated = true; break; }
       if (!r.response?.more || !r.response?.next_cursor) break;
@@ -124,7 +123,18 @@ export interface ProductRow {
 
 const median = (a: number[]) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
-export function buildProducts(orders: OrderRec[], returns: ReturnRec[], stats: ItemStat[]): ProductRow[] {
+export type Baseline = Map<number, { views: number; sold: number }>;
+/** Traffic per periode (selisih snapshot) dipakai bila snapshot awal periode tersedia untuk >=80% produk; selain itu seumur produk. */
+export function trafficBasis(stats: ItemStat[], baseline?: Baseline | null): "periode" | "seumur produk" {
+  if (!baseline || !stats.length) return "seumur produk";
+  return stats.filter((s) => baseline.has(s.item_id)).length / stats.length >= 0.8 ? "periode" : "seumur produk";
+}
+
+export function buildProducts(orders: OrderRec[], returns: ReturnRec[], rawStats: ItemStat[], baseline?: Baseline | null): ProductRow[] {
+  const period = trafficBasis(rawStats, baseline) === "periode";
+  const stats = period
+    ? rawStats.map((s) => { const b = baseline!.get(s.item_id); return b ? { ...s, views: Math.max(0, s.views - b.views), sold_lifetime: Math.max(0, s.sold_lifetime - b.sold) } : s; })
+    : rawStats;
   const rows = new Map<number, ProductRow>();
   const row = (id: number, name = ""): ProductRow => {
     let r = rows.get(id);
@@ -193,45 +203,46 @@ export function summarize(orders: OrderRec[], returns: ReturnRec[], ads: AdDay[]
   };
 }
 
-// ---------- laporan lengkap ----------
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 220);
+
+// ---------- laporan lengkap (dari database penjualan) ----------
 export interface Report {
   generated_at: string; shop_id: string; shop_name: string | null; days: number; from: string; to: string;
+  /** Kapan data terakhir disinkron dari Shopee, dan dasar hitung traffic (periode = selisih snapshot; seumur produk = pendekatan). */
+  synced_at: string | null; data_age_minutes: number | null; traffic_basis: "periode" | "seumur produk"; data_counts: { orders: number; returns: number; ads: number; items: number } | null;
   summary: ReturnType<typeof summarize>;
   top_sellers: ProductRow[];
   traffic_low_conversion: ReturnType<typeof trafficLowConversion>;
   top_returns: ProductRow[];
   warnings: string[]; truncated: boolean;
 }
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 220);
-const TTL_MS = 30 * 60 * 1000;
 
+/**
+ * Laporan dibaca dari database (lihat salesDb.ts). Sinkron ke Shopee hanya bila data belum ada, sudah lewat 30 menit,
+ * atau `force`; sinkron berikutnya hanya menarik yang berubah, jadi cepat.
+ */
 export async function buildReport(c: ShopeeClient, shopId: number, days: number, o: { force?: boolean; now?: number } = {}): Promise<Report> {
-  const key = `${shopId}:${days}`;
-  const store = getStore();
-  const hit = await store.hget<{ t: number; report: Report }>(KEYS.analytics, key);
-  if (!o.force && hit && Date.now() - hit.t < TTL_MS) return hit.report;
-
-  const to = Math.floor((o.now ?? Date.now()) / 1000);
+  const db = await import("./salesDb");
+  const nowMs = o.now ?? Date.now();
+  const to = Math.floor(nowMs / 1000);
   const from = to - days * 86400;
-  const warnings: string[] = [];
-  const safe = async <T,>(label: string, fn: () => Promise<T>, fallback: T): Promise<T> => {
-    try { return await fn(); } catch (e) { warnings.push(`${label}: ${errText(e)}`); return fallback; }
-  };
-  const [ord, returns, ads, stats, shops] = await Promise.all([
-    safe("Pesanan", () => fetchOrders(c, shopId, from, to), { orders: [] as OrderRec[], truncated: false }),
-    safe("Retur", () => fetchReturns(c, shopId, from, to), [] as ReturnRec[]),
-    safe("Iklan", () => fetchAds(c, shopId, from, to), [] as AdDay[]),
-    safe("Traffic produk", () => fetchItemStats(c, shopId), [] as ItemStat[]),
-    c.shops(),
-  ]);
-  const products = buildProducts(ord.orders, returns, stats);
-  const report: Report = {
-    generated_at: new Date().toISOString(), shop_id: String(shopId), shop_name: shops.find((s) => s.shop_id === shopId)?.shop_name ?? null,
+  let state = await db.getState(shopId);
+  const stale = state.orders_to === undefined || !state.synced_at || nowMs - state.synced_at * 1000 > db.FRESH_MS;
+  const syncWarn: string[] = [];
+  if (o.force || stale) {
+    try { state = await db.syncShop(c, shopId, { now: nowMs }); } catch (e) { syncWarn.push(`Sinkron: ${errText(e)}`); }
+  }
+  const w = await db.readWindow(shopId, from, to);
+  const shops = await c.shops();
+  const products = buildProducts(w.orders, w.returns, w.stats, w.baseline);
+  return {
+    generated_at: new Date(nowMs).toISOString(), shop_id: String(shopId), shop_name: shops.find((s) => s.shop_id === shopId)?.shop_name ?? null,
     days, from: dayOf(from), to: dayOf(to),
-    summary: summarize(ord.orders, returns, ads),
+    synced_at: state.synced_at ? new Date(state.synced_at * 1000).toISOString() : null,
+    data_age_minutes: state.synced_at ? Math.max(0, Math.round((nowMs / 1000 - state.synced_at) / 60)) : null,
+    traffic_basis: trafficBasis(w.stats, w.baseline), data_counts: state.counts ?? null,
+    summary: summarize(w.orders, w.returns, w.ads),
     top_sellers: topSellers(products), traffic_low_conversion: trafficLowConversion(products), top_returns: topReturns(products),
-    warnings, truncated: ord.truncated,
+    warnings: [...syncWarn, ...(state.warnings ?? [])], truncated: Boolean(state.truncated),
   };
-  if (!warnings.length || warnings.length < 4) await store.hset(KEYS.analytics, key, { t: Date.now(), report });
-  return report;
 }

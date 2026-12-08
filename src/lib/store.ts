@@ -13,6 +13,8 @@ export interface Store {
   /** Tulis banyak field sekaligus (satu request). */
   hsetMany(hash: string, entries: Record<string, unknown>): Promise<void>;
   hgetall<T>(hash: string): Promise<Record<string, T>>;
+  /** Hapus field (opsional; dipakai untuk membersihkan data lama). */
+  hdel?(hash: string, fields: string[]): Promise<void>;
   /** Kunci sementara untuk mencegah dua refresh token bersamaan. */
   lock(key: string, ttlSeconds: number): Promise<boolean>;
   unlock(key: string): Promise<void>;
@@ -31,6 +33,9 @@ class RedisStore implements Store {
   }
   async hgetall<T>(hash: string) {
     return ((await this.r.hgetall(hash)) as Record<string, T> | null) ?? {};
+  }
+  async hdel(hash: string, fields: string[]) {
+    if (fields.length) await this.r.hdel(hash, ...fields);
   }
   async lock(key: string, ttl: number) {
     return (await this.r.set(key, "1", { nx: true, ex: ttl })) === "OK";
@@ -58,6 +63,9 @@ class TcpRedisStore implements Store {
   async hgetall<T>(hash: string) {
     const raw = await this.r.hgetall(hash);
     return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, JSON.parse(v) as T])) as Record<string, T>;
+  }
+  async hdel(hash: string, fields: string[]) {
+    if (fields.length) await this.r.hdel(hash, ...fields);
   }
   async lock(key: string, ttl: number) {
     return (await this.r.set(key, "1", "EX", ttl, "NX")) === "OK";
@@ -100,6 +108,11 @@ class FileStore implements Store {
   async hgetall<T>(hash: string) {
     return ((await this.read())[hash] as Record<string, T> | undefined) ?? {};
   }
+  async hdel(hash: string, fields: string[]) {
+    const d = await this.read();
+    for (const f of fields) delete d[hash]?.[f];
+    await this.write(d);
+  }
   async lock() {
     return true;
   }
@@ -134,6 +147,11 @@ export const KEYS = {
   listingScores: "market:listingscores", // cache skor listing (AI + lokal) per toko:produk
   shopeeApiLog: "market:shopeeapilog", // audit panggilan tulis lewat gateway MCP
   settings: "market:settings", // pengaturan yang diubah dari dashboard (mis. model AI); kunci terenkripsi
+  salesOrders: (shop: string | number) => `market:sales:orders:${shop}`, // sn -> OrderRec (database penjualan per toko)
+  salesReturns: (shop: string | number) => `market:sales:returns:${shop}`, // sn -> ReturnRec
+  salesAds: (shop: string | number) => `market:sales:ads:${shop}`, // YYYY-MM-DD -> AdDay
+  salesItems: (shop: string | number) => `market:sales:items:${shop}`, // latest + snap:YYYY-MM-DD (traffic produk)
+  salesSync: "market:sales:sync", // shop -> SyncState (kursor sinkron bertahap)
   analytics: "market:analytics", // cache laporan penjualan/traffic/retur/iklan per toko+periode
   aiInsight: "market:aiinsight", // cache hasil analisis AI
   proposals: "market:proposals", // id -> usulan perubahan judul/deskripsi menunggu persetujuan

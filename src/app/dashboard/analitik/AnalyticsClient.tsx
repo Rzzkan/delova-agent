@@ -92,7 +92,7 @@ function Page() {
 
   return (
     <>
-      <PageTitle title="Penjualan & traffic" sub="Omzet, traffic produk, retur, dan biaya iklan per toko Shopee. Data TikTok Shop belum didukung." action={<button disabled={busy} className={`${BTN} ${BTN_DEFAULT}`} onClick={() => load(true)}>{busy ? "Memuat…" : "Muat ulang"}</button>} />
+      <PageTitle title="Penjualan & traffic" sub="Omzet, traffic produk, retur, dan biaya iklan per toko Shopee, dibaca dari database yang disinkron bertahap. Data TikTok Shop belum didukung." action={<button disabled={busy} className={`${BTN} ${BTN_DEFAULT}`} onClick={() => load(true)}>{busy ? "Menyinkron…" : "Sinkron dari Shopee"}</button>} />
       {shops && shops.length === 0 && <Card><Empty>Belum ada toko Shopee terhubung.</Empty></Card>}
       {shops && shops.length > 0 && (
         <div className="mb-4 flex flex-wrap gap-2">
@@ -101,10 +101,15 @@ function Page() {
         </div>
       )}
       {err && <Note tone="warn">{err}</Note>}
-      {busy && !r && <Card><Empty>Memuat data (bisa 10–30 detik untuk toko ramai)…</Empty></Card>}
+      {busy && !r && <Card><Empty>Memuat data. Sinkron pertama menarik 30 hari dari Shopee (bisa 10–60 detik); setelahnya hanya yang berubah.</Empty></Card>}
 
       {r && s && (
         <>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            Data tersimpan{r.data_age_minutes !== null ? <> · disinkron <b>{r.data_age_minutes < 1 ? "baru saja" : r.data_age_minutes < 90 ? `${r.data_age_minutes} menit lalu` : `${Math.round(r.data_age_minutes / 60)} jam lalu`}</b></> : null}
+            {r.data_counts ? <> · {nf(r.data_counts.orders)} pesanan, {nf(r.data_counts.items)} produk</> : null} · pembaruan otomatis tiap ±30 menit · traffic dihitung <b>{r.traffic_basis}</b>
+            {r.traffic_basis === "seumur produk" ? " (akan beralih ke per periode setelah snapshot harian terkumpul)" : ""}
+          </p>
           {r.warnings.map((w) => <Note key={w} tone="warn">Sebagian data tidak tersedia — {w}</Note>)}
           {r.truncated && <Note tone="warn">Pesanan sangat banyak; hanya 3.000 pesanan pertama yang dihitung, jadi angka bisa lebih kecil dari aslinya.</Note>}
 
@@ -155,7 +160,7 @@ function Page() {
             <p className="px-5 pb-3 text-xs text-gray-500"><i className="mr-1 inline-block size-2 rounded-sm bg-brand-500" />omzet <i className="mx-1 ml-3 inline-block size-2 rounded-sm bg-warning-500" />biaya iklan (arahkan kursor untuk angka)</p>
           </Section>
 
-          <Section title="Traffic bagus, konversi jelek" sub={`Produk dengan tayangan tinggi tetapi konversi (terjual ÷ dilihat, seumur produk) di bawah median toko${r.traffic_low_conversion.median_conversion != null ? ` (${pct(r.traffic_low_conversion.median_conversion, 2)})` : ""}. Kandidat perbaikan foto, judul, harga, atau deskripsi.`}>
+          <Section title="Traffic bagus, konversi jelek" sub={`Produk dengan tayangan tinggi tetapi konversi (terjual ÷ dilihat, ${r.traffic_basis}) di bawah median toko${r.traffic_low_conversion.median_conversion != null ? ` (${pct(r.traffic_low_conversion.median_conversion, 2)})` : ""}. Kandidat perbaikan foto, judul, harga, atau deskripsi.`}>
             {r.traffic_low_conversion.rows.length === 0 ? <Empty>Belum ada produk yang terdeteksi (butuh minimal 4 produk dengan ≥100 tayangan).</Empty> : (
               <table className="w-full min-w-[760px] text-left text-sm"><thead className={THEAD}><tr><th className={th}>Produk</th><th className={`${th} text-right`}>Dilihat</th><th className={`${th} text-right`}>Terjual</th><th className={`${th} text-right`}>Konversi</th><th className={`${th} text-right`}>Potensi pesanan</th><th className={th}>Catatan AI</th></tr></thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-800">{r.traffic_low_conversion.rows.map((p) => (

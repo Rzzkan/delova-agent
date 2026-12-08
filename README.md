@@ -212,3 +212,13 @@ Cek kesesuaian kapan saja: bandingkan `acuan_dokumen` pada `rubrik_skor` dengan 
 ## Token Shopee tidak lapse (keep-alive)
 
 Izin aplikasi di Seller Center Shopee (Aplikasi Terhubung, berlaku sampai 2027) berbeda dari **refresh token** yang hanya hidup 30 hari. Toko yang tidak dipakai >30 hari menampilkan `refresh_token_expired` dan harus dihubungkan ulang. Sekarang worker menjalankan `keepAlive()` maksimal sekali per 6 jam: toko dengan sisa refresh token <20 hari diperpanjang otomatis. Toko yang sudah terlanjur kedaluwarsa tidak bisa diperbaiki otomatis; klik **Hubungkan ulang** di dashboard.
+
+## Database penjualan & traffic (cepat)
+
+Laporan **Penjualan & traffic** (dashboard dan tool `sales_traffic_report`) dibaca dari database Redis, bukan langsung dari Shopee (`src/lib/salesDb.ts`).
+
+- **Sinkron pertama**: 30 hari pesanan, retur, iklan, plus snapshot traffic produk.
+- **Sinkron berikutnya** hanya yang berubah: pesanan lewat `update_time` (pembatalan/penyelesaian pesanan lama ikut diperbarui, upsert per `order_sn`), retur 7 hari terakhir, iklan 3 hari terakhir, traffic tiap 6 jam.
+- **Otomatis**: penjadwal worker menyinkron semua toko tiap ±30 menit; saat laporan dibuka dan data >30 menit, sinkron ringan berjalan dulu. Tombol **Sinkron dari Shopee** memaksa pembaruan.
+- **Traffic per periode**: satu snapshot views/terjual per hari disimpan; setelah snapshot awal periode tersedia untuk ≥80% produk, konversi dihitung dari selisih (per periode), bukan seumur produk. Sebelum itu dipakai pendekatan seumur produk dan ditandai di halaman.
+- Bagian yang gagal (mis. izin retur) tidak memajukan kursornya dan muncul sebagai peringatan; data lama dibersihkan setelah 95 hari.

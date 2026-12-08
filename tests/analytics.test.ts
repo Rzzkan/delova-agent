@@ -55,7 +55,7 @@ describe("hitung laporan", () => {
       async get(_s: number, path: string, p: any) {
         calls.push(path);
         if (path.endsWith("get_order_list")) return { response: { order_list: [{ order_sn: "A1" }], more: false } };
-        if (path.endsWith("get_order_detail")) return { response: { order_list: [{ order_sn: "A1", create_time: 1_761_800_000, order_status: "COMPLETED", item_list: [{ item_id: 1, item_name: "Kebaya", model_quantity_purchased: 2, model_discounted_price: 100000 }] }] } };
+        if (path.endsWith("get_order_detail")) return { response: { order_list: [{ order_sn: "A1", create_time: 1_793_300_000, order_status: "COMPLETED", item_list: [{ item_id: 1, item_name: "Kebaya", model_quantity_purchased: 2, model_discounted_price: 100000 }] }] } };
         if (path.endsWith("get_return_list")) throw new Error("error_permission");
         if (path.endsWith("get_all_cpc_ads_daily_performance")) return { response: [{ date: "30-10-2026", expense: 1000, broad_order_amount: 8000 }] };
         if (path.endsWith("get_item_list")) return { response: { item: [{ item_id: 1 }], has_next_page: false } };
@@ -64,14 +64,15 @@ describe("hitung laporan", () => {
         throw new Error("unexpected " + path);
       },
     };
-    const r = await a.buildReport(c, 5, 7);
+    const NOW = 1_793_400_000_000;
+    const r = await a.buildReport(c, 5, 7, { now: NOW });
     expect(r.shop_name).toBe("Delova Kids");
     expect(r.summary.revenue).toBe(200000);
     expect(r.summary.ad_spend).toBe(1000);
     expect(r.warnings.join()).toMatch(/Retur: error_permission/);
     const n = calls.length;
-    await a.buildReport(c, 5, 7);
-    expect(calls.length).toBe(n); // dari cache
+    await a.buildReport(c, 5, 7, { now: NOW + 60_000 });
+    expect(calls.length).toBe(n); // dari database, tanpa memanggil Shopee
   });
 });
 

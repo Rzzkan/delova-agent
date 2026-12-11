@@ -59,14 +59,29 @@ export async function deleteSale(c: ShopeeClient, shopId: number, id: number) {
   return c.post(shopId, `${F}/delete_shop_flash_sale`, { flash_sale_id: id });
 }
 
+/** Nama field resmi add_shop_flash_sale_items: flash_sale_id; items[].{item_id, purchase_limit, item_input_promotion_price, item_stock, models[].{model_id, input_promotion_price, stock}}. */
 export function validateItems(items: Partial<FlashItem>[]): string[] {
   const errs: string[] = [];
+  const seen = new Set<number>();
   for (const it of items) {
-    if (!it.item_id) errs.push("item tanpa item_id");
-    if (!it.models?.length && !it.item_input_promotion_price) {
-      errs.push(`item ${it.item_id}: isi item_input_promotion_price atau models`);
+    const id = it.item_id;
+    if (!id) { errs.push("item tanpa item_id"); continue; }
+    if (seen.has(id)) errs.push(`item ${id}: duplikat`);
+    seen.add(id);
+    const hasModels = !!it.models?.length;
+    if (hasModels && (it.item_input_promotion_price || it.item_stock)) {
+      errs.push(`item ${id}: item bervarian hanya boleh memakai models (jangan isi item_input_promotion_price/item_stock)`);
     }
-    if (!it.purchase_limit) errs.push(`item ${it.item_id}: purchase_limit wajib`);
+    if (!hasModels) {
+      if (!(it.item_input_promotion_price && it.item_input_promotion_price > 0)) errs.push(`item ${id}: item_input_promotion_price wajib > 0 untuk item tanpa varian`);
+      if (!(it.item_stock && it.item_stock > 0)) errs.push(`item ${id}: item_stock wajib > 0 untuk item tanpa varian`);
+    }
+    for (const m of it.models ?? []) {
+      if (!m.model_id) errs.push(`item ${id}: model tanpa model_id`);
+      if (!(m.input_promotion_price > 0)) errs.push(`item ${id} model ${m.model_id}: input_promotion_price wajib > 0`);
+      if (!(m.stock > 0)) errs.push(`item ${id} model ${m.model_id}: stock wajib > 0`);
+    }
+    if (!(it.purchase_limit && it.purchase_limit >= 1)) errs.push(`item ${id}: purchase_limit wajib >= 1 (0 ditolak Shopee)`);
   }
   return errs;
 }

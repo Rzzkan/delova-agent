@@ -301,7 +301,14 @@ export function registerTools(
       }
       const sid = await shop();
       const sale = await flash.createSale(c(), sid, a.timeslot_id);
-      return { flash_sale_id: sale.flash_sale_id, add_items: await flash.addItems(c(), sid, sale.flash_sale_id, a.items) };
+      try {
+        return { flash_sale_id: sale.flash_sale_id, add_items: await flash.addItems(c(), sid, sale.flash_sale_id, a.items) };
+      } catch (err) {
+        throw new Error(
+          `Flash sale ${sale.flash_sale_id} SUDAH dibuat (kosong) tetapi gagal menambah item: ${(err as Error).message}. ` +
+            `Coba lagi dengan nama field resmi (flash_sale_id, models[].input_promotion_price) atau hapus lewat flash_sale_delete.`,
+        );
+      }
     },
   );
 

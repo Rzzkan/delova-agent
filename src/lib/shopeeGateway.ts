@@ -66,7 +66,7 @@ export const CATALOG: Record<string, ApiEntry[]> = {
   ],
   shop_flash_sale: [
     e("GET", "shop_flash_sale/get_time_slot_id", "slot waktu"), e("GET", "shop_flash_sale/get_shop_flash_sale_list", "daftar flash sale"), e("POST", "shop_flash_sale/create_shop_flash_sale", "buat flash sale"),
-    e("POST", "shop_flash_sale/add_shop_flash_sale_items", "tambah item"), e("POST", "shop_flash_sale/delete_shop_flash_sale", "hapus flash sale"),
+    e("POST", "shop_flash_sale/add_shop_flash_sale_items", "tambah item. Body: {flash_sale_id, items:[{item_id, purchase_limit>=1, item_input_promotion_price, item_stock} atau {item_id, purchase_limit, models:[{model_id, input_promotion_price, stock}]}]}"), e("POST", "shop_flash_sale/delete_shop_flash_sale", "hapus flash sale"),
   ],
   bundle_deal: [e("GET", "bundle_deal/get_bundle_deal_list", "bundle deal"), e("POST", "bundle_deal/add_bundle_deal", "buat bundle deal"), e("POST", "bundle_deal/end_bundle_deal", "akhiri")],
   add_on_deal: [e("GET", "add_on_deal/get_add_on_deal_list", "add-on deal"), e("POST", "add_on_deal/add_add_on_deal", "buat add-on deal"), e("POST", "add_on_deal/end_add_on_deal", "akhiri")],

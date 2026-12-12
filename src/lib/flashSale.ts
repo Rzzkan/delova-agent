@@ -10,9 +10,9 @@ const now = () => Math.floor(Date.now() / 1000);
 export interface FlashItem {
   item_id: number;
   purchase_limit: number;
-  item_input_promotion_price?: number;
+  item_input_promo_price?: number;
   item_stock?: number;
-  models?: { model_id: number; input_promotion_price: number; stock: number }[];
+  models?: { model_id: number; input_promo_price: number; stock: number }[];
 }
 
 export async function timeSlots(c: ShopeeClient, shopId: number, daysAhead = 7) {
@@ -59,7 +59,7 @@ export async function deleteSale(c: ShopeeClient, shopId: number, id: number) {
   return c.post(shopId, `${F}/delete_shop_flash_sale`, { flash_sale_id: id });
 }
 
-/** Nama field resmi add_shop_flash_sale_items: flash_sale_id; items[].{item_id, purchase_limit, item_input_promotion_price, item_stock, models[].{model_id, input_promotion_price, stock}}. */
+/** Nama field resmi add_shop_flash_sale_items: flash_sale_id; items[].{item_id, purchase_limit, item_input_promo_price, item_stock, models[].{model_id, input_promo_price, stock}}. */
 export function validateItems(items: Partial<FlashItem>[]): string[] {
   const errs: string[] = [];
   const seen = new Set<number>();
@@ -69,19 +69,19 @@ export function validateItems(items: Partial<FlashItem>[]): string[] {
     if (seen.has(id)) errs.push(`item ${id}: duplikat`);
     seen.add(id);
     const hasModels = !!it.models?.length;
-    if (hasModels && (it.item_input_promotion_price || it.item_stock)) {
-      errs.push(`item ${id}: item bervarian hanya boleh memakai models (jangan isi item_input_promotion_price/item_stock)`);
+    if (hasModels && (it.item_input_promo_price || it.item_stock)) {
+      errs.push(`item ${id}: item bervarian hanya boleh memakai models (jangan isi item_input_promo_price/item_stock)`);
     }
     if (!hasModels) {
-      if (!(it.item_input_promotion_price && it.item_input_promotion_price > 0)) errs.push(`item ${id}: item_input_promotion_price wajib > 0 untuk item tanpa varian`);
+      if (!(it.item_input_promo_price && it.item_input_promo_price > 0)) errs.push(`item ${id}: item_input_promo_price wajib > 0 untuk item tanpa varian`);
       if (!(it.item_stock && it.item_stock > 0)) errs.push(`item ${id}: item_stock wajib > 0 untuk item tanpa varian`);
     }
     for (const m of it.models ?? []) {
       if (!m.model_id) errs.push(`item ${id}: model tanpa model_id`);
-      if (!(m.input_promotion_price > 0)) errs.push(`item ${id} model ${m.model_id}: input_promotion_price wajib > 0`);
+      if (!(m.input_promo_price > 0)) errs.push(`item ${id} model ${m.model_id}: input_promo_price wajib > 0`);
       if (!(m.stock > 0)) errs.push(`item ${id} model ${m.model_id}: stock wajib > 0`);
     }
-    if (!(it.purchase_limit && it.purchase_limit >= 1)) errs.push(`item ${id}: purchase_limit wajib >= 1 (0 ditolak Shopee)`);
+    if (!(typeof it.purchase_limit === "number" && it.purchase_limit >= 0)) errs.push(`item ${id}: purchase_limit wajib diisi (0 = tanpa batas)`);
   }
   return errs;
 }

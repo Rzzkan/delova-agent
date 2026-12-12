@@ -38,7 +38,7 @@ describe("seo", () => {
 describe("flash sale", () => {
   it("validasi item", () => {
     expect(validateItems([{ item_id: 1 }]).length).toBeGreaterThan(0);
-    expect(validateItems([{ item_id: 1, purchase_limit: 2, item_input_promotion_price: 99000, item_stock: 5 }])).toEqual([]);
+    expect(validateItems([{ item_id: 1, purchase_limit: 2, item_input_promo_price: 99000, item_stock: 5 }])).toEqual([]);
   });
 });
 

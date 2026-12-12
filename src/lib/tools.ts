@@ -30,11 +30,11 @@ const change = z.object({
 
 const flashItem = z.object({
   item_id: z.number().int(),
-  purchase_limit: z.number().int().min(1).describe("Batas beli per pembeli"),
-  item_input_promotion_price: z.number().optional().describe("Harga promo (produk tanpa varian)"),
+  purchase_limit: z.number().int().min(0).describe("Batas beli per pembeli (0 = tanpa batas)"),
+  item_input_promo_price: z.number().optional().describe("Harga promo (produk tanpa varian)"),
   item_stock: z.number().int().optional(),
   models: z
-    .array(z.object({ model_id: z.number().int(), input_promotion_price: z.number(), stock: z.number().int() }))
+    .array(z.object({ model_id: z.number().int(), input_promo_price: z.number(), stock: z.number().int() }))
     .optional()
     .describe("Varian & harga promo masing-masing"),
 });
@@ -306,7 +306,7 @@ export function registerTools(
       } catch (err) {
         throw new Error(
           `Flash sale ${sale.flash_sale_id} SUDAH dibuat (kosong) tetapi gagal menambah item: ${(err as Error).message}. ` +
-            `Coba lagi dengan nama field resmi (flash_sale_id, models[].input_promotion_price) atau hapus lewat flash_sale_delete.`,
+            `Coba lagi dengan nama field resmi (flash_sale_id, models[].input_promo_price, item_input_promo_price) atau hapus lewat flash_sale_delete.`,
         );
       }
     },

@@ -8,7 +8,7 @@ import type { Limits } from "./seo";
 export interface AiScoreInput { platform: "shopee" | "tiktok"; shop_id: string; product_id: string; brand: Brand; name: string; description: string; limits: Limits }
 export interface AiScore {
   platform: string; shop_id: string; product_id: string; rubric: string; model: string; created_at: string; content_hash: string;
-  checks: (Check & { label: string; part: "judul" | "deskripsi"; by: "lokal" | "ai"; source: "baku" | "tambahan" })[];
+  checks: (Check & { label: string; part: "judul" | "deskripsi"; by: "lokal" | "ai"; source: "baku" | "tambahan" | "mall" })[];
   title_score: number; desc_score: number; total: number; grade: "A" | "B" | "C" | "D";
   ai_ok: boolean; ai_error?: string; summary: string; issues: string[]; suggested_title?: string;
 }
@@ -22,6 +22,7 @@ export function buildPrompt(i: AiScoreInput): { system: string; user: string } {
     "Kamu penilai listing produk marketplace untuk grup toko Delova. Nilai HANYA berdasarkan aturan baku di bawah. Jangan mengarang fakta produk.",
     `Aturan format judul baku: "[Nama Brand] - [Nama Produk] [Kata Kunci Produk]". Brand toko ini: ${BRAND_NAME[i.brand]}. Karakter toko: ${BRAND_CHARACTER[i.brand]}.`,
     "Larangan: klaim tak terbukti (Original, ori, Best Seller, Termurah, Viral, Terbaru, premium, anti-kusut, dan sejenisnya); scarf printed tidak boleh disebut batik; jangan mengarang bahan, harga, stok, rating.",
+    "Panduan Shopee Mall: nama produk = Merek + Nama Produk + spesifikasi ringkas, 4-10 kata, Title Case, tanpa kata spam (Terkini, Stylish, Terbaru, Premium, Murah, Bukan, COD) dan tanpa dua kata bermakna sama (mis. Daster = Gamis).",
     "Keterangan kondisi (Reject/Minus) dan keterangan varian ukuran harus dipertahankan.",
     "Parameter yang kamu nilai (beri angka 0 sampai max, dan catatan singkat berbahasa Indonesia):",
     ...aiParams.map((p) => `- ${p.id} (max ${p.max}): ${p.label}. ${p.rule}`),

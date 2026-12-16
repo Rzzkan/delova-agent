@@ -3,7 +3,7 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
 export const MAX_BYTES = 10 * 1024 * 1024;
-export const MIN_SIDE = 330;
+export const MIN_SIDE = 500; // Panduan Shopee Mall: resolusi di atas 500 x 500 (batas Shopee sendiri 330)
 
 const privateIp = (ip: string) =>
   /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip) || ip === "::1" || /^(fc|fd|fe80)/i.test(ip) || ip.startsWith("::ffff:");

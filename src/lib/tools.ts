@@ -173,6 +173,20 @@ export function registerTools(
   );
 
   tool(
+    "mall_audit",
+    "Audit kesiapan Shopee Mall (Panduan Toko dan Produk Shopee Mall): nama toko 'Official Store', username, deskripsi toko (maks 500 karakter, jam operasional), jumlah SKU (min 10, rekomendasi 25), lalu per produk: nama 4-10 kata Title Case tanpa spam, deskripsi min 15 kata tanpa info e-commerce lain + size chart, min 3 foto. Maks 50 produk per panggilan (next_offset untuk lanjut). Aturan yang tak bisa dicek via API ada di manual_checks.",
+    { shop_id: shopId, offset: z.number().int().min(0).default(0) },
+    async (a, shop) => (await import("./mall")).mallAudit(c(), await shop(), a.offset),
+  );
+
+  tool(
+    "mall_panduan",
+    "Tampilkan 12 aturan Panduan Toko dan Produk Shopee Mall yang dipakai sistem (mana yang diperiksa otomatis dan mana manual).",
+    {},
+    async () => { const m = await import("./mall"); return { tanggal_penerapan: (await import("./rubric")).MALL_GUIDE_DATE, aturan: m.MALL_RULES }; },
+  );
+
+  tool(
     "preview_product_changes",
     "Validasi & pratinjau perubahan nama/deskripsi tanpa menulis ke Shopee. Selalu panggil ini sebelum apply.",
     { shop_id: shopId, changes: z.array(change).min(1).max(100) },
@@ -546,7 +560,7 @@ export function registerTools(
   };
   server.tool(
     "propose_images",
-    "Ajukan perubahan GAMBAR produk Shopee (cover, tambah foto, sisipkan, atau ganti semua) secara massal, untuk DISETUJUI di dashboard (Persetujuan). TIDAK menulis ke Shopee. Tiap item: item_id + image_urls (HTTPS publik; mis. get_image_public_url dari Delova Studio) + mode: cover (ganti gambar pertama, 1 URL), append (tambah di akhir), insert (sisipkan di position, mulai 0), replace_all (ganti seluruh galeri). Syarat tiap gambar: JPG/PNG, persegi 1:1, minimal 330 px, maks 10 MB; maks 9 gambar per produk. Saat disetujui gambar diunggah dan daftar gambar diperbarui; bisa dibatalkan (daftar lama dikembalikan). Untuk visual lain (foto variasi, gambar deskripsi, logo/banner toko) pakai shopee_upload_image lalu shopee_api_call.",
+    "Ajukan perubahan GAMBAR produk Shopee (cover, tambah foto, sisipkan, atau ganti semua) secara massal, untuk DISETUJUI di dashboard (Persetujuan). TIDAK menulis ke Shopee. Tiap item: item_id + image_urls (HTTPS publik; mis. get_image_public_url dari Delova Studio) + mode: cover (ganti gambar pertama, 1 URL), append (tambah di akhir), insert (sisipkan di position, mulai 0), replace_all (ganti seluruh galeri). Syarat tiap gambar: JPG/PNG, persegi 1:1, minimal 500 px (Panduan Shopee Mall), maks 10 MB; maks 9 gambar per produk. Saat disetujui gambar diunggah dan daftar gambar diperbarui; bisa dibatalkan (daftar lama dikembalikan). Untuk visual lain (foto variasi, gambar deskripsi, logo/banner toko) pakai shopee_upload_image lalu shopee_api_call.",
     { shop_id: z.union([z.number().int(), z.string()]).optional(), changes: z.array(z.object({ item_id: z.union([z.number().int(), z.string()]), mode: z.enum(["cover", "append", "insert", "replace_all"]).default("cover"), image_urls: z.array(z.string().url()).min(1).max(9), position: z.number().int().min(0).max(8).optional(), note: z.string().max(300).optional() })).min(1).max(40) },
     (async (a: any) => {
       try {
@@ -574,7 +588,7 @@ export function registerTools(
   );
   server.tool(
     "shopee_upload_image",
-    "Unggah gambar dari URL HTTPS publik ke media space Shopee dan kembalikan image_id, untuk visual selain galeri produk: foto variasi (update_tier_variation), gambar deskripsi extended, logo/banner toko (shop/update_profile), kategori toko, dll. Pakai bersama shopee_api_call (POST tetap butuh user_confirmed). Syarat: JPG/PNG, 1:1, min 330 px, maks 10 MB. Butuh user_confirmed=true.",
+    "Unggah gambar dari URL HTTPS publik ke media space Shopee dan kembalikan image_id, untuk visual selain galeri produk: foto variasi (update_tier_variation), gambar deskripsi extended, logo/banner toko (shop/update_profile), kategori toko, dll. Pakai bersama shopee_api_call (POST tetap butuh user_confirmed). Syarat: JPG/PNG, 1:1, min 500 px (Panduan Shopee Mall), maks 10 MB. Butuh user_confirmed=true.",
     { shop_id: z.union([z.number().int(), z.string()]).optional(), image_urls: z.array(z.string().url()).min(1).max(9), user_confirmed: z.boolean().optional() },
     (async (a: any) => {
       try {

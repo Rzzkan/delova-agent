@@ -181,6 +181,15 @@ Skor listing AI (`ai_score_listing`, tombol "Nilai dengan AI" di detail produk) 
 4. Laporkan ke Aditya: aturan apa yang berubah dan bagian sistem mana yang disesuaikan.
 Cek kesesuaian kapan saja: bandingkan `acuan_dokumen` pada `rubrik_skor` dengan tanggal revisi terakhir dokumen baku.
 
+## Panduan Shopee Mall (diterapkan 16 Des 2026)
+
+Dokumen **"Panduan Toko dan Produk Shopee Mall"** (rev. 26/1) diterapkan di dua tempat:
+- **Rubrik skor** (`src/lib/rubric.ts`, parameter `source: "mall"`): `mall_judul` (nama 4-10 kata, Title Case, tanpa full kapital kecuali brand, tanpa spam: Terkini, Stylish, Terbaru, Premium, Murah, Bukan, COD), `mall_makna` (dinilai AI: tanpa makna berulang, mis. Daster = Gamis), `mall_deskripsi` (min 15 kata, tanpa website/sosmed/telepon/e-commerce lain, ada size chart). Bobot parameter lain disesuaikan agar total tetap 100. `MALL_GUIDE_DATE` ikut sidik jari `rubricVersion()`, jadi skor lama otomatis dihitung ulang.
+- **Audit kesiapan Mall** (`src/lib/mall.ts`): tool MCP `mall_audit` memeriksa nama toko ("... Official Store"), username, deskripsi halaman toko (maks 500 karakter, "akun resmi", jam operasional), jumlah SKU (min 10, rekomendasi 25), lalu per produk: judul, deskripsi, minimal 3 foto, dan duplikasi nama. `mall_panduan` menampilkan 12 aturan beserta mana yang otomatis dan mana yang harus dicek manual (ukuran sampul/profil/banner, spesifikasi BPOM, pengiriman Instant, GOX).
+- **Foto**: batas minimal sisi gambar yang diunggah (`propose_cover`, `propose_images`, `shopee_upload_image`) dinaikkan dari 330 ke 500 px (resolusi di atas 500x500).
+
+Catatan: nama field `get_profile` (username, description) belum diverifikasi di sandbox; bila kosong, `mall_audit` memberi peringatan dan meminta cek manual. Bila panduan Mall berubah, ikuti alur yang sama dengan aturan baku di bawah (perbarui `MALL_RULES`, fungsi cek, dan `MALL_GUIDE_DATE`).
+
 ## Cover & deskripsi massal (Shopee)
 
 - `propose_images`: foto produk Shopee massal, 4 mode: `cover` (ganti gambar pertama), `append` (tambah di akhir), `insert` (sisipkan di posisi), `replace_all` (ganti seluruh galeri). `propose_cover` = singkatan mode cover. Input URL HTTPS publik (mis. Delova Studio); tiap gambar JPG/PNG, 1:1, min 330 px, maks 10 MB; maks 9 gambar per produk. Saat disetujui di **Persetujuan**: gambar diunggah (`media_space/upload_image`) lalu `update_item` memperbarui daftar gambar; daftar lama disimpan untuk **Batalkan**. Dashboard menampilkan galeri lama vs gambar baru.
@@ -198,6 +207,7 @@ Cek kesesuaian kapan saja: bandingkan `acuan_dokumen` pada `rubrik_skor` dengan 
 | Persetujuan (usulan, setuju, tolak, batal) | `propose_changes`, `propose_cover`, `propose_description_bulk`, `list_proposals`, `decide_proposals` |
 | Penjualan & traffic + insight AI | `sales_traffic_report` |
 | Skor AI & rubrik | `ai_score_listing`, `rubrik_skor`, `score_text` |
+| Kesiapan Shopee Mall | `mall_audit`, `mall_panduan` |
 | Pengaturan AI | `ai_settings` (lihat, ganti model) |
 
 `decide_proposals` dengan approve/revert wajib `user_confirmed=true` dan ID eksplisit (maks 40); Claude hanya boleh memakainya setelah Aditya menyetujui di chat. Kunci API (Kenari) sengaja hanya bisa diisi di dashboard, tidak lewat chat. Hubungkan toko (OAuth Shopee/TikTok) tetap lewat browser.

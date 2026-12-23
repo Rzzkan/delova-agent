@@ -5,7 +5,7 @@
  *  - Penjualan : order/get_order_list + order/get_order_detail (item_list)
  *  - Retur     : returns/get_return_list (item[].amount)
  *  - Traffic   : product/get_item_extra_info (views, sale, likes, rating_star), SEUMUR PRODUK, bukan per periode
- *  - Iklan     : ads/get_all_cpc_ads_daily_performance (iklan CPC toko; GMV Max terpisah)
+ *  - Iklan     : ads/get_all_cpc_ads_daily_performance (total iklan toko; GMV mengikuti pesanan DIBUAT, termasuk yang lalu batal)
  * "Konversi" = terjual seumur produk / dilihat seumur produk (pendekatan; Shopee tidak memberi funnel per periode).
  * Tiap bagian gagal terpisah dan dilaporkan di `warnings`, supaya izin yang belum aktif tidak mematikan laporan lain.
  */
@@ -25,7 +25,7 @@ export interface OrderLine { item_id: number; name: string; qty: number; revenue
 export interface OrderRec { sn: string; day: string; status: string; total: number; lines: OrderLine[] }
 export interface ReturnLine { item_id: number; qty: number; refund: number }
 export interface ReturnRec { sn: string; day: string; reason: string; lines: ReturnLine[] }
-export interface AdDay { date: string; impressions: number; clicks: number; spend: number; gmv: number; orders: number }
+export interface AdDay { date: string; impressions: number; clicks: number; spend: number; gmv: number; orders: number; direct_gmv?: number }
 export interface ItemStat { item_id: number; name: string; views: number; sold_lifetime: number; likes: number; rating: number | null; comments: number }
 
 const COUNTED = (s: string) => !["CANCELLED", "UNPAID", "IN_CANCEL", "INVOICE_PENDING"].includes(s);
@@ -75,11 +75,22 @@ export async function fetchReturns(c: ShopeeClient, shopId: number, from: number
 }
 
 const ddmmyyyy = (sec: number) => { const [y, m, d] = dayOf(sec).split("-"); return `${d}-${m}-${y}`; };
+/**
+ * Potongan tanggal (hari WIB, inklusif) untuk API iklan: Shopee menolak rentang lebih dari 1 bulan
+ * maupun satu hari saja. Potongan satu hari diperlebar ke belakang (hasilnya di-upsert per tanggal).
+ */
+export function adRanges(from: number, to: number, span = 28): [number, number][] {
+  const first = Math.floor((from + WIB) / 86400), last = Math.floor((to + WIB) / 86400);
+  const out: [number, number][] = [];
+  for (let a = first; a <= last; a += span) {
+    const b = Math.min(a + span - 1, last);
+    out.push([(a === b ? a - 1 : a) * 86400 - WIB, b * 86400 - WIB]);
+  }
+  return out;
+}
 export async function fetchAds(c: ShopeeClient, shopId: number, from: number, to: number): Promise<AdDay[]> {
   const out: AdDay[] = [];
-  for (let a = from; a < to; a += 30 * 86400) {
-    const b = Math.min(a + 30 * 86400, to);
-    if (ddmmyyyy(a) === ddmmyyyy(b)) continue; // Shopee menolak rentang satu hari
+  for (const [a, b] of adRanges(from, to)) {
     const r = await c.get(shopId, "/api/v2/ads/get_all_cpc_ads_daily_performance", { start_date: ddmmyyyy(a), end_date: ddmmyyyy(b) });
     out.push(...parseAds(r.response));
   }
@@ -90,7 +101,8 @@ export function parseAds(resp: any): AdDay[] {
   const list: any[] = Array.isArray(resp) ? resp : Array.isArray(resp?.data) ? resp.data : Array.isArray(resp?.list) ? resp.list : [];
   return list.map((r) => ({
     date: String(r.date ?? ""), impressions: num(r.impression ?? r.impressions), clicks: num(r.clicks),
-    spend: num(r.expense ?? r.spend), gmv: num(r.broad_order_amount ?? r.broad_gmv ?? r.direct_order_amount), orders: num(r.broad_order ?? r.orders),
+    spend: num(r.expense ?? r.spend), gmv: num(r.broad_gmv ?? r.broad_order_amount ?? r.direct_order_amount), orders: num(r.broad_order ?? r.orders),
+    ...(r.direct_gmv === undefined ? {} : { direct_gmv: num(r.direct_gmv) }),
   }));
 }
 
@@ -203,6 +215,57 @@ export function summarize(orders: OrderRec[], returns: ReturnRec[], ads: AdDay[]
   };
 }
 
+// ---------- ROAS bersih ----------
+export interface RoasDay {
+  day: string; spend: number;
+  ad_gmv: number; ad_direct_gmv: number | null;
+  /** Nilai semua pesanan dibuat, dan yang tidak batal/belum bayar. */
+  placed: number; paid: number;
+}
+export interface RoasRow extends RoasDay {
+  paid_ratio: number | null;
+  /** Versi Shopee (pesanan dibuat). */
+  roas_shopee: number | null;
+  /** Perkiraan: GMV iklan x porsi nilai pesanan yang tidak batal pada periode/hari itu. */
+  roas_net: number | null;
+  roas_net_direct: number | null;
+  /** Penjualan bersih seluruh toko / biaya iklan. */
+  roas_store: number | null;
+}
+function roasRow(d: RoasDay): RoasRow {
+  const ratio = d.placed > 0 ? d.paid / d.placed : null;
+  const per = (v: number | null) => (d.spend > 0 && v !== null ? v / d.spend : null);
+  return {
+    ...d, paid_ratio: ratio,
+    roas_shopee: per(d.ad_gmv),
+    roas_net: per(ratio === null ? null : d.ad_gmv * ratio),
+    roas_net_direct: per(ratio === null || d.ad_direct_gmv === null ? null : d.ad_direct_gmv * ratio),
+    roas_store: per(d.paid),
+  };
+}
+/** Hanya hari penuh yang punya data iklan: setelah hari pertama periode dan sebelum hari ini. */
+export function realRoas(orders: OrderRec[], ads: AdDay[], fromDay: string, today: string) {
+  const days = new Map<string, RoasDay>();
+  for (const a of ads) {
+    const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(a.date);
+    const day = m ? `${m[3]}-${m[2]}-${m[1]}` : a.date;
+    if (day <= fromDay || day >= today) continue;
+    days.set(day, { day, spend: a.spend, ad_gmv: a.gmv, ad_direct_gmv: a.direct_gmv ?? null, placed: 0, paid: 0 });
+  }
+  for (const o of orders) {
+    const d = days.get(o.day);
+    if (!d) continue;
+    const value = o.lines.reduce((s, l) => s + l.revenue, 0);
+    d.placed += value;
+    if (COUNTED(o.status)) d.paid += value;
+  }
+  const rows = [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
+  const sum = (k: "spend" | "ad_gmv" | "placed" | "paid") => rows.reduce((s, r) => s + r[k], 0);
+  const direct = rows.length && rows.every((r) => r.ad_direct_gmv !== null) ? rows.reduce((s, r) => s + r.ad_direct_gmv!, 0) : null;
+  const total = rows.length ? roasRow({ day: `${rows[0].day} - ${rows[rows.length - 1].day}`, spend: sum("spend"), ad_gmv: sum("ad_gmv"), ad_direct_gmv: direct, placed: sum("placed"), paid: sum("paid") }) : null;
+  return { total, daily: rows.map(roasRow) };
+}
+
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 220);
 
 // ---------- laporan lengkap (dari database penjualan) ----------
@@ -211,6 +274,7 @@ export interface Report {
   /** Kapan data terakhir disinkron dari Shopee, dan dasar hitung traffic (periode = selisih snapshot; seumur produk = pendekatan). */
   synced_at: string | null; data_age_minutes: number | null; traffic_basis: "periode" | "seumur produk"; data_counts: { orders: number; returns: number; ads: number; items: number } | null;
   summary: ReturnType<typeof summarize>;
+  real_roas: ReturnType<typeof realRoas>;
   top_sellers: ProductRow[];
   traffic_low_conversion: ReturnType<typeof trafficLowConversion>;
   top_returns: ProductRow[];
@@ -242,6 +306,7 @@ export async function buildReport(c: ShopeeClient, shopId: number, days: number,
     data_age_minutes: state.synced_at ? Math.max(0, Math.round((nowMs / 1000 - state.synced_at) / 60)) : null,
     traffic_basis: trafficBasis(w.stats, w.baseline), data_counts: state.counts ?? null,
     summary: summarize(w.orders, w.returns, w.ads),
+    real_roas: realRoas(w.orders, w.ads, dayOf(from), dayOf(to)),
     top_sellers: topSellers(products), traffic_low_conversion: trafficLowConversion(products), top_returns: topReturns(products),
     warnings: [...syncWarn, ...(state.warnings ?? [])], truncated: Boolean(state.truncated),
   };

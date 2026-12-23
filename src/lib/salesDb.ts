@@ -17,11 +17,14 @@ export const RETAIN_DAYS = 95;
 export const FRESH_MS = 30 * 60 * 1000;
 const ITEMS_EVERY = 6 * 3600;
 const RETURN_OVERLAP = 7 * 86400;
-const ADS_OVERLAP = 3 * 86400;
+// pesanan batal bisa mengubah GMV iklan beberapa hari ke belakang
+const ADS_OVERLAP = 8 * 86400;
+// naikkan bila bentuk data iklan berubah: data lama ditarik ulang sekali
+const ADS_VERSION = 2;
 const ORDER_OVERLAP = 10 * 60;
 
 export interface SyncState {
-  orders_to?: number; returns_to?: number; ads_to?: number; items_at?: number;
+  orders_to?: number; returns_to?: number; ads_to?: number; ads_v?: number; items_at?: number;
   synced_at?: number; first_sync_at?: number; warnings?: string[]; truncated?: boolean;
   counts?: { orders: number; returns: number; ads: number; items: number };
 }
@@ -66,10 +69,11 @@ export async function syncShop(c: ShopeeClient, shopId: number, o: { now?: numbe
 
     // iklan
     try {
-      const from = st.ads_to !== undefined ? Math.max(backfill, st.ads_to - ADS_OVERLAP) : backfill;
+      const from = st.ads_to !== undefined && st.ads_v === ADS_VERSION ? Math.max(backfill, st.ads_to - ADS_OVERLAP) : backfill;
       const r = await fetchAds(c, shopId, from, now);
       await store.hsetMany(KEYS.salesAds(shopId), Object.fromEntries(r.map((x) => { const d = isoAds(x.date); return [d, { ...x, date: d }]; })));
       st.ads_to = now;
+      st.ads_v = ADS_VERSION;
     } catch (e) { warnings.push(`Iklan: ${errText(e)}`); }
 
     // traffic produk (snapshot)

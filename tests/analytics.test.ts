@@ -76,6 +76,28 @@ describe("hitung laporan", () => {
   });
 });
 
+describe("ROAS bersih dan rentang iklan", () => {
+  const sec = (d: string) => Date.parse(`${d}T12:00:00+07:00`) / 1000;
+  const days = ([x, y]: [number, number]) => [a.dayOf(x), a.dayOf(y)];
+  it("rentang maksimal 28 hari, tanpa celah, tidak pernah satu hari", () => {
+    expect(a.adRanges(sec("2026-11-24"), sec("2026-12-24")).map(days)).toEqual([["2026-11-24", "2026-12-21"], ["2026-12-22", "2026-12-24"]]);
+    expect(a.adRanges(sec("2026-11-24"), sec("2026-12-22")).map(days)).toEqual([["2026-11-24", "2026-12-21"], ["2026-12-21", "2026-12-22"]]);
+    expect(a.adRanges(sec("2026-12-24"), sec("2026-12-24")).map(days)).toEqual([["2026-12-23", "2026-12-24"]]);
+  });
+  it("mengoreksi pesanan batal dan mengabaikan hari ini serta hari pertama", () => {
+    const at = (day: string, sn: string, status: string) => ({ ...o(sn, status, [[1, 1, 100000]]), day });
+    const ad = (date: string) => ({ date, impressions: 0, clicks: 0, spend: 10000, gmv: 200000, direct_gmv: 100000, orders: 2 });
+    const r = a.realRoas([at("2026-12-20", "a", "COMPLETED"), at("2026-12-20", "b", "CANCELLED")], [ad("19-12-2026"), ad("20-12-2026"), ad("21-12-2026")], "2026-12-19", "2026-12-21");
+    expect(r.daily.map((d) => d.day)).toEqual(["2026-12-20"]);
+    expect(r.total).toMatchObject({ paid_ratio: 0.5, roas_shopee: 20, roas_net: 10, roas_net_direct: 5, roas_store: 10 });
+  });
+  it("tanpa pesanan atau tanpa iklan tidak mengarang angka", () => {
+    expect(a.realRoas([], [], "2026-12-01", "2026-12-08").total).toBeNull();
+    const r = a.realRoas([], [{ date: "02-12-2026", impressions: 0, clicks: 0, spend: 5000, gmv: 10000, orders: 1 }], "2026-12-01", "2026-12-08");
+    expect(r.total).toMatchObject({ roas_shopee: 2, roas_net: null, roas_net_direct: null });
+  });
+});
+
 describe("insight AI", () => {
   it("parseInsight membaca JSON berpagar kode dan menyaring", () => {
     const i = parseInsight('Ini hasilnya:\n```json\n{"ringkasan":"ok","temuan":["a"],"tindakan":["b"],"produk":[{"item_id":1,"catatan":"x"},{"item_id":"zz","catatan":"y"}]}\n```');

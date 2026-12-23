@@ -40,6 +40,33 @@ const th = "px-5 py-3 font-medium";
 const THEAD = "bg-gray-50 text-xs uppercase text-gray-500 dark:bg-white/5 dark:text-gray-400";
 const NameCell = ({ p }: { p: ProductRow }) => <td className="max-w-md px-5 py-3"><div className="font-medium text-gray-800 dark:text-gray-200">{p.name || `Produk ${p.item_id}`}</div><div className="font-mono text-xs text-gray-400">ID {p.item_id}</div></td>;
 
+const x = (v: number | null) => (v === null ? "-" : `${v.toFixed(2)}x`);
+
+function RealRoas({ data }: { data: Report["real_roas"] }) {
+  const t = data.total;
+  const td = "px-5 py-3 text-right tabular-nums";
+  return (
+    <Section title="ROAS bersih" sub="Hanya hari penuh (tanpa hari ini). ROAS bersih adalah perkiraan: penjualan iklan versi Shopee dikalikan porsi nilai pesanan toko yang tidak batal dan sudah dibayar. Shopee tidak memberi tahu pesanan mana yang berasal dari iklan, jadi cocokkan tiap minggu dengan Data Center.">
+      {!t ? <Empty>Belum ada data iklan untuk hari penuh pada periode ini.</Empty> : (
+        <>
+          <div className="grid grid-cols-2 gap-3 p-5 lg:grid-cols-4">
+            <Kpi label="Versi Shopee" value={x(t.roas_shopee)} sub="pesanan dibuat, termasuk yang batal" />
+            <Kpi label="Bersih (perkiraan)" value={x(t.roas_net)} sub={`produk diiklankan saja: ${x(t.roas_net_direct)}`} />
+            <Kpi label="Toko" value={x(t.roas_store)} sub="penjualan bersih toko ÷ biaya iklan" />
+            <Kpi label="Porsi batal / belum bayar" value={pct(t.paid_ratio === null ? null : 1 - t.paid_ratio)} sub="dari nilai pesanan dibuat" />
+          </div>
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className={THEAD}><tr><th className={th}>Tanggal</th><th className={`${th} text-right`}>Biaya iklan</th><th className={`${th} text-right`}>Shopee</th><th className={`${th} text-right`}>Bersih</th><th className={`${th} text-right`}>Toko</th><th className={`${th} text-right`}>Batal</th></tr></thead>
+            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">{[...data.daily].reverse().map((d) => (
+              <tr key={d.day}><td className="px-5 py-3 font-mono text-xs">{d.day}</td><td className={td}>{rp(d.spend)}</td><td className={td}>{x(d.roas_shopee)}</td><td className={`${td} font-medium`}>{x(d.roas_net)}</td><td className={td}>{x(d.roas_store)}</td><td className={td}>{pct(d.paid_ratio === null ? null : 1 - d.paid_ratio)}</td></tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
+    </Section>
+  );
+}
+
 function Page() {
   const { unauthorized } = useShell();
   const [shops, setShops] = useState<{ shop_id: string; shop_name: string | null }[] | null>(null);
@@ -119,10 +146,12 @@ function Page() {
             <Kpi label="Rata-rata nilai pesanan" value={rp(s.aov)} />
             <Kpi label="Retur" value={pct(s.return_rate)} sub={`${s.return_units} unit · ${s.return_count} pengajuan`} tone={(s.return_rate ?? 0) > 0.05 ? "bad" : undefined} />
             <Kpi label="Biaya iklan" value={rp(s.ad_spend)} sub={`${nf(s.ad_clicks)} klik · ${nf(s.ad_impressions)} tayang`} />
-            <Kpi label="ROAS iklan" value={s.roas === null ? "-" : `${s.roas.toFixed(2)}x`} sub={`GMV iklan ${rp(s.ad_gmv)}`} tone={s.roas === null ? undefined : s.roas >= 4 ? "ok" : s.roas < 2 ? "bad" : undefined} />
+            <Kpi label="ROAS iklan (versi Shopee)" value={s.roas === null ? "-" : `${s.roas.toFixed(2)}x`} sub={`GMV iklan ${rp(s.ad_gmv)}`} tone={s.roas === null ? undefined : s.roas >= 4 ? "ok" : s.roas < 2 ? "bad" : undefined} />
             <Kpi label="ACOS" value={pct(s.acos)} sub="biaya iklan / GMV iklan" />
             <Kpi label="TACOS" value={pct(s.tacos)} sub="biaya iklan / omzet toko" />
           </div>
+
+          <RealRoas data={r.real_roas} />
 
           <section className="mb-4 rounded-2xl border border-brand-200 bg-brand-50/40 p-5 dark:border-brand-500/30 dark:bg-brand-500/5">
             <div className="flex flex-wrap items-center gap-3">

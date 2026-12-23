@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ProductRow, Report } from "@/lib/analytics";
 import type { Insight } from "@/lib/llm";
 import Shell, { useShell } from "../Shell";
@@ -42,12 +42,12 @@ const NameCell = ({ p }: { p: ProductRow }) => <td className="max-w-md px-5 py-3
 
 const x = (v: number | null) => (v === null ? "-" : `${v.toFixed(2)}x`);
 
-function RealRoas({ data }: { data: Report["real_roas"] }) {
+function RealRoas({ data, shopName }: { data: Report["real_roas"]; shopName: string }) {
   const t = data.total;
   const td = "px-5 py-3 text-right tabular-nums";
   return (
-    <Section title="ROAS bersih" sub="Hanya hari penuh (tanpa hari ini). ROAS bersih adalah perkiraan: penjualan iklan versi Shopee dikalikan porsi nilai pesanan toko yang tidak batal dan sudah dibayar. Shopee tidak memberi tahu pesanan mana yang berasal dari iklan, jadi cocokkan tiap minggu dengan Data Center.">
-      {!t ? <Empty>Belum ada data iklan untuk hari penuh pada periode ini.</Empty> : (
+    <Section title={`ROAS bersih · ${shopName}`} sub="Hanya hari penuh (tanpa hari ini). ROAS bersih adalah perkiraan: penjualan iklan versi Shopee dikalikan porsi nilai pesanan toko yang tidak batal dan sudah dibayar. Shopee tidak memberi tahu pesanan mana yang berasal dari iklan, jadi cocokkan tiap minggu dengan Data Center.">
+      {!t ? <Empty>Belum ada data iklan untuk hari penuh pada periode ini.</Empty> : t.spend === 0 ? <Empty>Toko ini tidak memakai iklan pada periode ini.</Empty> : (
         <>
           <div className="grid grid-cols-2 gap-3 p-5 lg:grid-cols-4">
             <Kpi label="Versi Shopee" value={x(t.roas_shopee)} sub="pesanan dibuat, termasuk yang batal" />
@@ -79,6 +79,8 @@ function Page() {
   const [ai, setAi] = useState<Insight | null>(null);
   const [aiErr, setAiErr] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
+  // nomor permintaan: jawaban toko/periode lama yang datang belakangan diabaikan
+  const seq = useRef(0);
 
   const get = useCallback(async (qs: string) => {
     const res = await fetch(`/api/dashboard/analytics?${qs}`, { cache: "no-store" });
@@ -94,23 +96,27 @@ function Page() {
 
   const load = useCallback(async (refresh = false) => {
     if (!shop) return;
-    setBusy(true); setAi(null); setAiErr("");
-    try { setR(await get(`shop=${shop}&days=${days}${refresh ? "&refresh=1" : ""}`)); setErr(""); }
-    catch (e) { setR(null); setErr(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    const id = ++seq.current;
+    setBusy(true); setAi(null); setAiErr(""); setAiBusy(false); setErr("");
+    // jangan tampilkan angka toko lain selagi memuat
+    setR((old) => (old && old.shop_id === shop && old.days === days ? old : null));
+    try { const next = await get(`shop=${shop}&days=${days}${refresh ? "&refresh=1" : ""}`); if (id === seq.current) setR(next); }
+    catch (e) { if (id === seq.current) { setR(null); setErr(e instanceof Error ? e.message : String(e)); } }
+    finally { if (id === seq.current) setBusy(false); }
   }, [get, shop, days]);
   useEffect(() => { void load(); }, [load]);
 
   async function runAi(fresh = false) {
+    const id = seq.current;
     setAiBusy(true); setAiErr("");
     try {
       const res = await fetch("/api/dashboard/analytics", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ shop, days, fresh }) });
       if (res.status === 401) return unauthorized();
       const j = await res.json();
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
-      setAi(j.insight);
-    } catch (e) { setAiErr(e instanceof Error ? e.message : String(e)); }
-    finally { setAiBusy(false); }
+      if (id === seq.current) setAi(j.insight);
+    } catch (e) { if (id === seq.current) setAiErr(e instanceof Error ? e.message : String(e)); }
+    finally { if (id === seq.current) setAiBusy(false); }
   }
 
   const s = r?.summary;
@@ -151,7 +157,7 @@ function Page() {
             <Kpi label="TACOS" value={pct(s.tacos)} sub="biaya iklan / omzet toko" />
           </div>
 
-          <RealRoas data={r.real_roas} />
+          <RealRoas data={r.real_roas} shopName={r.shop_name ?? r.shop_id} />
 
           <section className="mb-4 rounded-2xl border border-brand-200 bg-brand-50/40 p-5 dark:border-brand-500/30 dark:bg-brand-500/5">
             <div className="flex flex-wrap items-center gap-3">

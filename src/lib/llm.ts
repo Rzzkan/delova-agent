@@ -98,7 +98,7 @@ export function compactReport(r: Report) {
   const s = r.summary;
   return {
     toko: r.shop_name, periode: `${r.from} s/d ${r.to} (${r.days} hari)`,
-    ringkasan: { pesanan: s.orders, batal: s.cancelled, unit: s.units, omzet: s.revenue, rata2_nilai_pesanan: s.aov, retur_pesanan: s.return_count, retur_unit: s.return_units, retur_persen: pr(s.return_rate), biaya_iklan: s.ad_spend, gmv_iklan: s.ad_gmv, roas: s.roas === null ? null : Math.round(s.roas * 100) / 100, acos_persen: pr(s.acos), tacos_persen: pr(s.tacos) },
+    ringkasan: { pesanan: s.orders, batal: s.cancelled, unit: s.units, omzet: s.revenue, rata2_nilai_pesanan: s.aov, retur_pesanan: s.return_count, retur_unit: s.return_units, retur_persen: pr(s.return_rate), biaya_iklan: s.ad_spend, gmv_iklan: s.ad_gmv, roas: s.roas === null ? null : Math.round(s.roas * 100) / 100, roas_bersih_perkiraan: r.real_roas?.total?.roas_net == null ? null : Math.round(r.real_roas.total.roas_net * 100) / 100, acos_persen: pr(s.acos), tacos_persen: pr(s.tacos) },
     terlaris: r.top_sellers.map(row),
     traffic_tinggi_konversi_rendah: { median_konversi_persen: pr(r.traffic_low_conversion.median_conversion), produk: r.traffic_low_conversion.rows.map(row) },
     retur_tertinggi: r.top_returns.map(row),

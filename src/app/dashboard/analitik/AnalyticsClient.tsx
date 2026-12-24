@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ProductRow, Report } from "@/lib/analytics";
 import type { Insight } from "@/lib/llm";
 import Shell, { useShell } from "../Shell";
@@ -40,6 +40,33 @@ const th = "px-5 py-3 font-medium";
 const THEAD = "bg-gray-50 text-xs uppercase text-gray-500 dark:bg-white/5 dark:text-gray-400";
 const NameCell = ({ p }: { p: ProductRow }) => <td className="max-w-md px-5 py-3"><div className="font-medium text-gray-800 dark:text-gray-200">{p.name || `Produk ${p.item_id}`}</div><div className="font-mono text-xs text-gray-400">ID {p.item_id}</div></td>;
 
+const x = (v: number | null) => (v === null ? "-" : `${v.toFixed(2)}x`);
+
+function RealRoas({ data, shopName }: { data: Report["real_roas"]; shopName: string }) {
+  const t = data.total;
+  const td = "px-5 py-3 text-right tabular-nums";
+  return (
+    <Section title={`ROAS bersih · ${shopName}`} sub="Hanya hari penuh (tanpa hari ini). ROAS bersih adalah perkiraan: penjualan iklan versi Shopee dikalikan porsi nilai pesanan toko yang tidak batal dan sudah dibayar. Shopee tidak memberi tahu pesanan mana yang berasal dari iklan, jadi cocokkan tiap minggu dengan Data Center.">
+      {!t ? <Empty>Belum ada data iklan untuk hari penuh pada periode ini.</Empty> : t.spend === 0 ? <Empty>Toko ini tidak memakai iklan pada periode ini.</Empty> : (
+        <>
+          <div className="grid grid-cols-2 gap-3 p-5 lg:grid-cols-4">
+            <Kpi label="Versi Shopee" value={x(t.roas_shopee)} sub="pesanan dibuat, termasuk yang batal" />
+            <Kpi label="Bersih (perkiraan)" value={x(t.roas_net)} sub={`produk diiklankan saja: ${x(t.roas_net_direct)}`} />
+            <Kpi label="Toko" value={x(t.roas_store)} sub="penjualan bersih toko ÷ biaya iklan" />
+            <Kpi label="Porsi batal / belum bayar" value={pct(t.paid_ratio === null ? null : 1 - t.paid_ratio)} sub="dari nilai pesanan dibuat" />
+          </div>
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className={THEAD}><tr><th className={th}>Tanggal</th><th className={`${th} text-right`}>Biaya iklan</th><th className={`${th} text-right`}>Shopee</th><th className={`${th} text-right`}>Bersih</th><th className={`${th} text-right`}>Toko</th><th className={`${th} text-right`}>Batal</th></tr></thead>
+            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">{[...data.daily].reverse().map((d) => (
+              <tr key={d.day}><td className="px-5 py-3 font-mono text-xs">{d.day}</td><td className={td}>{rp(d.spend)}</td><td className={td}>{x(d.roas_shopee)}</td><td className={`${td} font-medium`}>{x(d.roas_net)}</td><td className={td}>{x(d.roas_store)}</td><td className={td}>{pct(d.paid_ratio === null ? null : 1 - d.paid_ratio)}</td></tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
+    </Section>
+  );
+}
+
 function Page() {
   const { unauthorized } = useShell();
   const [shops, setShops] = useState<{ shop_id: string; shop_name: string | null }[] | null>(null);
@@ -52,6 +79,8 @@ function Page() {
   const [ai, setAi] = useState<Insight | null>(null);
   const [aiErr, setAiErr] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
+  // nomor permintaan: jawaban toko/periode lama yang datang belakangan diabaikan
+  const seq = useRef(0);
 
   const get = useCallback(async (qs: string) => {
     const res = await fetch(`/api/dashboard/analytics?${qs}`, { cache: "no-store" });
@@ -67,23 +96,27 @@ function Page() {
 
   const load = useCallback(async (refresh = false) => {
     if (!shop) return;
-    setBusy(true); setAi(null); setAiErr("");
-    try { setR(await get(`shop=${shop}&days=${days}${refresh ? "&refresh=1" : ""}`)); setErr(""); }
-    catch (e) { setR(null); setErr(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    const id = ++seq.current;
+    setBusy(true); setAi(null); setAiErr(""); setAiBusy(false); setErr("");
+    // jangan tampilkan angka toko lain selagi memuat
+    setR((old) => (old && old.shop_id === shop && old.days === days ? old : null));
+    try { const next = await get(`shop=${shop}&days=${days}${refresh ? "&refresh=1" : ""}`); if (id === seq.current) setR(next); }
+    catch (e) { if (id === seq.current) { setR(null); setErr(e instanceof Error ? e.message : String(e)); } }
+    finally { if (id === seq.current) setBusy(false); }
   }, [get, shop, days]);
   useEffect(() => { void load(); }, [load]);
 
   async function runAi(fresh = false) {
+    const id = seq.current;
     setAiBusy(true); setAiErr("");
     try {
       const res = await fetch("/api/dashboard/analytics", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ shop, days, fresh }) });
       if (res.status === 401) return unauthorized();
       const j = await res.json();
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
-      setAi(j.insight);
-    } catch (e) { setAiErr(e instanceof Error ? e.message : String(e)); }
-    finally { setAiBusy(false); }
+      if (id === seq.current) setAi(j.insight);
+    } catch (e) { if (id === seq.current) setAiErr(e instanceof Error ? e.message : String(e)); }
+    finally { if (id === seq.current) setAiBusy(false); }
   }
 
   const s = r?.summary;
@@ -119,10 +152,12 @@ function Page() {
             <Kpi label="Rata-rata nilai pesanan" value={rp(s.aov)} />
             <Kpi label="Retur" value={pct(s.return_rate)} sub={`${s.return_units} unit · ${s.return_count} pengajuan`} tone={(s.return_rate ?? 0) > 0.05 ? "bad" : undefined} />
             <Kpi label="Biaya iklan" value={rp(s.ad_spend)} sub={`${nf(s.ad_clicks)} klik · ${nf(s.ad_impressions)} tayang`} />
-            <Kpi label="ROAS iklan" value={s.roas === null ? "-" : `${s.roas.toFixed(2)}x`} sub={`GMV iklan ${rp(s.ad_gmv)}`} tone={s.roas === null ? undefined : s.roas >= 4 ? "ok" : s.roas < 2 ? "bad" : undefined} />
+            <Kpi label="ROAS iklan (versi Shopee)" value={s.roas === null ? "-" : `${s.roas.toFixed(2)}x`} sub={`GMV iklan ${rp(s.ad_gmv)}`} tone={s.roas === null ? undefined : s.roas >= 4 ? "ok" : s.roas < 2 ? "bad" : undefined} />
             <Kpi label="ACOS" value={pct(s.acos)} sub="biaya iklan / GMV iklan" />
             <Kpi label="TACOS" value={pct(s.tacos)} sub="biaya iklan / omzet toko" />
           </div>
+
+          <RealRoas data={r.real_roas} shopName={r.shop_name ?? r.shop_id} />
 
           <section className="mb-4 rounded-2xl border border-brand-200 bg-brand-50/40 p-5 dark:border-brand-500/30 dark:bg-brand-500/5">
             <div className="flex flex-wrap items-center gap-3">
